@@ -1,0 +1,101 @@
+/**
+ * Pictures are kept in this browser only, never in the database.
+ * This uses IndexedDB: localStorage holds about 5 MB, too small for posters.
+ */
+const STORE = "images";
+let database: Promise<IDBDatabase> | null = null;
+/** Links that are already made, so each picture is read once. */
+const links = new Map<string, Promise<string | null>>();
+
+function open() {
+  database ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("ai-poster", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  }).catch((error) => {
+    database = null;
+    throw error;
+  });
+  return database;
+}
+
+export const posterKey = (versionId: string, index: number) =>
+  `${versionId}/${index}`;
+export const photoKey = (versionId: string) => `${versionId}/photo`;
+
+export async function saveImage(key: string, blob: Blob) {
+  // Show it now, also when the browser can't store it.
+  links.set(key, Promise.resolve(URL.createObjectURL(blob)));
+  const db = await open();
+  await new Promise<void>((resolve, reject) => {
+    const change = db.transaction(STORE, "readwrite");
+    change.objectStore(STORE).put(blob, key);
+    change.oncomplete = () => resolve();
+    change.onabort = () => reject(change.error);
+  });
+}
+
+/** A link to a saved picture, or null when this browser doesn't have it. */
+export function loadImage(key: string) {
+  let link = links.get(key);
+  if (!link) {
+    link = read(key).catch(() => null);
+    links.set(key, link);
+  }
+  return link;
+}
+
+async function read(key: string) {
+  const db = await open();
+  const blob = await new Promise<Blob | undefined>((resolve, reject) => {
+    const request = db.transaction(STORE).objectStore(STORE).get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return blob ? URL.createObjectURL(blob) : null;
+}
+
+/** Makes a photo small enough to send (Vercel allows 4.5 MB). */
+export async function shrinkPhoto(link: string) {
+  const blob = await (await fetch(link)).blob();
+  const picture = await createImageBitmap(blob);
+  const scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(picture.width * scale);
+  canvas.height = Math.round(picture.height * scale);
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  picture.close();
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(
+      (small) =>
+        small ? resolve(small) : reject(new Error("This photo can't be used.")),
+      "image/jpeg",
+      0.9,
+    ),
+  );
+}
+
+/** The logo as a small PNG, so it stays transparent. SVG works too. */
+export async function shrinkLogo(link: string) {
+  const picture = new Image();
+  picture.src = link;
+  await picture.decode();
+  const width = picture.naturalWidth || 600;
+  const height = picture.naturalHeight || 600;
+  const scale = 600 / Math.max(width, height);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(
+      (small) =>
+        small ? resolve(small) : reject(new Error("This logo can't be used.")),
+      "image/png",
+    ),
+  );
+}

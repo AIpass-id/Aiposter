@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+/* Colors from the Figma design. Use as bg-accent, text-soft, ... */
+@theme {
+  --color-accent: #d2391d;
+  --color-accent-dark: #ab2b13;
+  --color-tint: #fdeeea;
+  --color-page: #eff1f2;
+  --color-tab: #dde1e3;
+  --color-tab-dark: #8f2310;
+  --color-tab-shade: #330800;
+  --color-ink: #1b1d1f;
+  --color-soft: #5d6368;
+  --color-line: #dfe3e5;
+  --color-field: #c3c9cc;
+  --color-placeholder: #d9d9d9;
+}
+
+@theme inline {
+  --font-sans: var(--font-roboto);
+}
+
+/* Desktop: every rem size grows with the screen (16px at 1440 wide). */
+@media (min-width: 64rem) {
+  html {
+    font-size: clamp(14px, 1.111vw, 28px);
+  }
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+}
+
+/* Mobile: the open tab curves into the white card. */
+@media (width < 64rem) {
+  .tab-curve::before,
+  .tab-curve::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+
+  .tab-curve::before {
+    right: 100%;
+    background: radial-gradient(circle at 0 0, #0000 0.86rem, #fff 0.875rem);
+  }
+
+  .tab-curve::after {
+    left: 100%;
+    background: radial-gradient(circle at 100% 0, #0000 0.86rem, #fff 0.875rem);
+  }
+
+  /* The outside curves of the first and last tab are off the screen. */
+  .tab-curve:first-of-type::before,
+  .tab-curve:last-of-type::after {
+    content: none;
+  }
+}
+
+/* Bigger area to tap than the button looks. */
+.tap {
+  position: relative;
+}
+
+.tap::after {
+  content: "";
+  position: absolute;
+  inset: -0.25rem;
+}
+
+/* A row that scrolls sideways, without a visible bar. */
+.scroll-row {
+  scrollbar-width: none;
+}
+
+button:not(:disabled),
+summary {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}

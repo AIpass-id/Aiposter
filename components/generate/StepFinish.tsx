@@ -1,0 +1,61 @@
+import Switch from "@/components/ui/Switch";
+import Title from "@/components/ui/Title";
+import type { StepProps } from "@/hooks/usePosterForm";
+
+export default function StepFinish({
+  choices,
+  change,
+  goTo,
+}: StepProps & { goTo: (step: number) => void }) {
+  const theme = choices.themeMode === "Preset" ? choices.theme : "Custom";
+  const rows = [
+    { name: "Product", value: `${choices.product}, ${choices.type}`, step: 1 },
+    { name: "Event", value: choices.event, step: 2 },
+    { name: "Style", value: theme, step: 2 },
+    { name: "Headline", value: choices.headline || "None", step: 3 },
+    {
+      name: "Logo",
+      value: choices.showLogo && choices.logo ? choices.logoPosition : "None",
+      step: 4,
+    },
+  ];
+
+  return (
+    <>
+      <Title
+        title="Ready to generate"
+        text="Check your choices, then make the poster."
+      />
+      <dl>
+        {rows.map((row) => (
+          <div
+            key={row.name}
+            className="flex min-h-[3.25rem] items-center gap-2 border-b border-line py-2 text-[0.9375rem] lg:min-h-[2.8rem] lg:text-sm"
+          >
+            <dt className="w-[4.75rem] shrink-0 text-sm text-soft lg:w-[9rem]">
+              {row.name}
+            </dt>
+            <dd className="min-w-0 flex-1 font-semibold break-words">{row.value}</dd>
+            <button
+              type="button"
+              aria-label={`Edit ${row.name.toLowerCase()}`}
+              onClick={() => goTo(row.step)}
+              className="text-sm font-semibold text-accent-dark underline"
+            >
+              Edit
+            </button>
+          </div>
+        ))}
+      </dl>
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">How many posters?</h3>
+        <Switch
+          label="How many posters?"
+          options={["1 poster", "4 variations"] as const}
+          value={choices.count === 1 ? "1 poster" : "4 variations"}
+          onChange={(value) => change({ count: value === "1 poster" ? 1 : 4 })}
+        />
+      </div>
+    </>
+  );
+}

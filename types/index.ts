@@ -1,0 +1,88 @@
+export type Note = {
+  id: string;
+  title: string;
+  caption: string;
+  createdAt: number;
+};
+
+/** One "Generate" click. Its pictures are in the browser: see lib/images.ts. */
+export type Version = {
+  id: string;
+  name: string;
+  note: string;
+  createdAt: string;
+  imageCount: number;
+};
+
+export type Poster = {
+  id: string;
+  name: string;
+  product: string;
+  type: string;
+  event: string;
+  theme: string;
+  updatedAt: string;
+  /** Newest first. */
+  versions: Version[];
+};
+
+export type Account = {
+  email: string;
+  plan: "free" | "premium" | "expired";
+  /** When premium ends or ended. */
+  endsAt: string | null;
+  /** Can open the admin panel. */
+  admin: boolean;
+};
+
+export type AdminUser = {
+  id: string;
+  email: string;
+  joinedAt: string;
+  endsAt: string | null;
+  /** Posters made: in the last 24 hours, and ever. */
+  today: number;
+  total: number;
+};
+
+export type PremiumKey = {
+  key: string;
+  days: number;
+  createdAt: string;
+  usedAt: string | null;
+  usedBy: string | null;
+};
+
+export type AdminOverview = { users: AdminUser[]; keys: PremiumKey[] };
+
+export type LogoPosition =
+  | "Top left"
+  | "Top right"
+  | "Bottom left"
+  | "Bottom right";
+
+/** The choices that are sent to the server and saved with each version. */
+export type SavedChoices = {
+  product: string;
+  type: string;
+  event: string;
+  themeMode: "Preset" | "Custom";
+  theme: string;
+  scene: string;
+  extras: string[];
+  headline: string;
+  tagline: string;
+  price: string;
+  buttonText: string;
+  showLogo: boolean;
+  logoPosition: LogoPosition;
+  logoOpacity: number;
+  count: 1 | 4;
+};
+
+export type PosterChoices = SavedChoices & {
+  /** Links to files in this browser. */
+  photo: string | null;
+  logo: string | null;
+  noteTitle: string | null;
+};
