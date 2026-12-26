@@ -16,11 +16,12 @@ export default function PosterImage({
     >
       {src ? (
         <Image
+          key={src}
           src={src}
           alt={label ?? ""}
           fill
           unoptimized
-          className="object-cover"
+          className="animate-fade object-cover"
         />
       ) : (
         label

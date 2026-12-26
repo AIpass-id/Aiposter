@@ -156,6 +156,8 @@ function Sparkle({ at }: { at: At }) {
       <path
         d="M12 0c1.5 7.5 4.5 10.5 12 12-7.5 1.5-10.5 4.5-12 12-1.5-7.5-4.5-10.5-12-12 7.5-1.5 10.5-4.5 12-12z"
         fill={yellow}
+        className="origin-center animate-twinkle [transform-box:fill-box]"
+        style={{ animationDelay: `${-at[0] % 4}s` }}
       />
     </Place>
   );

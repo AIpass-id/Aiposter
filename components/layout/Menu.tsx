@@ -33,11 +33,11 @@ export default function Menu() {
         <>
           <div
             onClick={close}
-            className="fixed inset-0 z-20 bg-ink/45 lg:bg-transparent"
+            className="fixed inset-0 z-20 animate-fade bg-ink/45 lg:bg-transparent"
           />
           <nav
             aria-label="Menu"
-            className="fixed inset-y-0 left-0 z-30 w-[290px] overflow-hidden rounded-r-[1.25rem] bg-white shadow-2xl lg:absolute lg:inset-y-auto lg:top-full lg:mt-2 lg:w-56 lg:rounded-xl"
+            className="fixed inset-y-0 left-0 z-30 w-[290px] animate-slide lg:origin-top-left lg:animate-pop overflow-hidden rounded-r-[1.25rem] bg-white shadow-2xl lg:absolute lg:inset-y-auto lg:top-full lg:mt-2 lg:w-56 lg:rounded-xl"
           >
             <div className="relative h-[132px] overflow-hidden bg-accent text-white lg:hidden">
               <span className="absolute top-10 left-[110px] size-[220px] rounded-full bg-accent-dark" />

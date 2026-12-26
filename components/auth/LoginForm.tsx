@@ -25,8 +25,10 @@ export default function LoginForm({
   register = false,
   onSwitch,
 }: Props) {
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [repeated, setRepeated] = useState("");
   const [show, setShow] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,12 +37,17 @@ export default function LoginForm({
   const iconSize = compact ? "size-4" : "size-5";
 
   async function submit() {
+    if (register && password !== repeated) {
+      setMessage("The two passwords are not the same.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
-      const confirm = register && (await makeAccount(email, password));
+      const confirm = register && (await makeAccount(name, email, password));
       if (!register) await logIn(email, password);
       setPassword("");
+      setRepeated("");
       if (confirm) setSent(true);
       else if (!compact) router.push("/");
     } catch (error) {
@@ -90,12 +97,28 @@ export default function LoginForm({
         void submit();
       }}
     >
+      {register && (
+        <Input
+          label="Name"
+          className="animate-rise"
+          quiet={compact}
+          name="name"
+          autoComplete="name"
+          placeholder="ex: Budi Santoso"
+          maxLength={60}
+          required
+          value={name}
+          onValue={setName}
+          icon={<Icon name="user" className={iconSize} />}
+        />
+      )}
       <Input
         label="Email"
         quiet={compact}
         type="email"
         name="email"
         autoComplete="email"
+        placeholder={register ? "ex: budi@gmail.com" : undefined}
         required
         value={email}
         onValue={setEmail}
@@ -124,14 +147,29 @@ export default function LoginForm({
           </button>
         }
       />
+      {register && (
+        <Input
+          label="Confirm password"
+          className="animate-rise"
+          quiet={compact}
+          type={show ? "text" : "password"}
+          name="confirm-password"
+          autoComplete="new-password"
+          placeholder="Same password again"
+          required
+          value={repeated}
+          onValue={setRepeated}
+          icon={<Icon name="lock" className={iconSize} />}
+        />
+      )}
       <Button type="submit" disabled={busy} className={compact ? "mt-1 lg:h-10!" : "h-[3.375rem]! rounded-[0.875rem]! lg:h-12!"}>
-        {busy ? "Please wait..." : register ? "Register" : "Log in"}
+        {busy ? "Please wait..." : register ? "Create account" : "Log in"}
       </Button>
       <p role="status" className="text-center text-sm text-accent-dark empty:hidden">
         {message}
       </p>
       <p className="text-center text-sm text-soft">
-        {register ? "Have an account?" : "New here?"} {switchLink}
+        {register ? "Already have an account?" : "New here?"} {switchLink}
       </p>
     </form>
   );

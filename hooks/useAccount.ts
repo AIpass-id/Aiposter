@@ -29,8 +29,9 @@ export async function logIn(email: string, password: string) {
 }
 
 /** Returns true when the user must open the link in the email first. */
-export async function register(email: string, password: string) {
+export async function register(name: string, email: string, password: string) {
   const { confirm } = await postJson<{ confirm: boolean }>("register", {
+    name,
     email,
     password,
   });

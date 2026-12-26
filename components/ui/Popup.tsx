@@ -33,7 +33,7 @@ export default function Popup({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="m-auto w-[29.7rem] rounded-2xl bg-white text-ink shadow-2xl backdrop:bg-ink/45 max-lg:mb-0 max-lg:w-full max-lg:max-w-none max-lg:rounded-b-none max-lg:rounded-t-[1.25rem]"
+      className="m-auto w-[29.7rem] animate-sheet backdrop:animate-fade lg:animate-pop rounded-2xl bg-white text-ink shadow-2xl backdrop:bg-ink/45 max-lg:mb-0 max-lg:w-full max-lg:max-w-none max-lg:rounded-b-none max-lg:rounded-t-[1.25rem]"
     >
       <div className="flex flex-col gap-3 px-4 pt-2.5 pb-6 lg:p-6">
         <span className="mx-auto h-1 w-9 rounded-full bg-field lg:hidden" />

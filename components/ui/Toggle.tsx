@@ -18,10 +18,14 @@ export default function Toggle({
       {label}
       <span
         className={`flex h-8 w-14 rounded-full p-[3px] transition-colors ${
-          checked ? "justify-end bg-accent" : "bg-field"
+          checked ? "bg-accent" : "bg-field"
         }`}
       >
-        <span className="aspect-square h-full rounded-full bg-white" />
+        <span
+          className={`aspect-square h-full rounded-full bg-white transition-transform duration-200 ${
+            checked ? "translate-x-6" : ""
+          }`}
+        />
       </span>
     </button>
   );

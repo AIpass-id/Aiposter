@@ -22,7 +22,7 @@ export default function ProductCard({
   return (
     <li
       aria-label={`Product ${number}`}
-      className="rounded-[0.875rem] border border-line p-3.5 lg:p-4"
+      className="animate-rise rounded-[0.875rem] border border-line p-3.5 lg:p-4"
     >
       <div className="mb-2.5 flex h-6 items-center justify-between">
         <h3 className="text-[0.9375rem] font-semibold">Product {number}</h3>
@@ -58,7 +58,7 @@ export default function ProductCard({
         <div className="flex flex-col gap-3">
           <Input
             label="Product name"
-            placeholder="Klepon Pandan"
+            placeholder="ex: Klepon Pandan"
             maxLength={60}
             required
             value={product.name}
@@ -66,14 +66,14 @@ export default function ProductCard({
           />
           <Input
             label="Price"
-            placeholder="Rp 15.000"
+            placeholder="ex: Rp 15.000"
             maxLength={40}
             value={product.price}
             onValue={(price) => onChange({ price })}
           />
           <Input
             label="Description"
-            placeholder="Soft rice cake with palm sugar"
+            placeholder="ex: Soft rice cake with palm sugar"
             maxLength={120}
             value={product.description}
             onValue={(description) => onChange({ description })}

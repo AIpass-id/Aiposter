@@ -17,8 +17,11 @@ const problems: Record<string, [message: string, status: number]> = {
 /** Makes an account. confirm = the user must open the link in the email first. */
 export async function POST(request: Request) {
   const body = await readJson(request);
+  const name =
+    typeof body?.name === "string" ? body.name.replace(/\s+/g, " ").trim() : "";
   const email = typeof body?.email === "string" ? body.email.trim() : "";
   const password = body?.password;
+  if (!name || name.length > 60) return fail("Enter your name.", 400);
   if (!email || typeof password !== "string") {
     return fail("Enter your email and password.", 400);
   }
@@ -33,7 +36,11 @@ export async function POST(request: Request) {
   const supabase = await getSupabase();
   if (!supabase) return notSetUp();
 
-  const { data, error } = await supabase.auth.signUp({ email, password });
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: { data: { name } },
+  });
   // For an email that is already used, Supabase may also answer without an
   // error. That way strangers can't find out who has an account.
   if (!error) return reply({ confirm: !data.session });

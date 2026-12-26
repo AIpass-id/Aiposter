@@ -28,7 +28,7 @@ export default function PosterPicker({
               type="button"
               aria-pressed={i === picked}
               onClick={() => onPick(i)}
-              className={`flex min-h-0 flex-1 rounded-lg ${
+              className={`flex min-h-0 flex-1 rounded-lg transition-shadow ${
                 i === picked ? "ring-2 ring-accent ring-offset-2" : ""
               }`}
             >

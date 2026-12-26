@@ -25,12 +25,12 @@ export default function HistoryList({
         {versions.map((version) => {
           const active = version.id === selected;
           return (
-            <li key={version.id}>
+            <li key={version.id} className="animate-rise">
               <button
                 type="button"
                 aria-pressed={active}
                 onClick={() => onSelect(version.id)}
-                className={`flex w-full items-center gap-3 rounded-xl border-[1.5px] py-1.5 pr-3 pl-2 text-left ${
+                className={`flex w-full items-center gap-3 rounded-xl border-[1.5px] py-1.5 pr-3 pl-2 text-left transition-colors ${
                   active ? "border-accent bg-tint" : "border-transparent bg-page"
                 }`}
               >

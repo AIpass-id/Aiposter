@@ -30,7 +30,7 @@ export default function StepList({
                 disabled={i > furthest}
                 aria-current={active ? "step" : undefined}
                 onClick={() => goTo(i)}
-                className={`flex w-full items-center gap-1.5 text-xs font-medium max-lg:flex-col lg:h-[3.25rem] lg:gap-3.5 lg:rounded-xl lg:px-4 lg:text-sm ${
+                className={`flex w-full items-center gap-1.5 text-xs font-medium transition-colors max-lg:flex-col lg:h-[3.25rem] lg:gap-3.5 lg:rounded-xl lg:px-4 lg:text-sm ${
                   active
                     ? "font-semibold text-accent-dark lg:bg-tint"
                     : done
@@ -39,7 +39,7 @@ export default function StepList({
                 }`}
               >
                 <span
-                  className={`flex size-[1.375rem] shrink-0 items-center justify-center rounded-full ${
+                  className={`flex size-[1.375rem] shrink-0 items-center justify-center rounded-full transition-colors ${
                     active
                       ? "bg-accent"
                       : done

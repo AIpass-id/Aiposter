@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Register" };
 
 export default function RegisterPage() {
   return (
-    <AuthPage title="Register" text="Create your free account">
+    <AuthPage title="Create account" text="Register for free to make and save posters">
       <LoginForm register />
     </AuthPage>
   );

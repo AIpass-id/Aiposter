@@ -38,7 +38,7 @@ export default function AddNotePopup({
               type="button"
               aria-pressed={n.id === id}
               onClick={() => setId(n.id)}
-              className={`shrink-0 rounded-xl border-[1.5px] px-3.5 py-3 text-left ${
+              className={`shrink-0 rounded-xl border-[1.5px] px-3.5 py-3 text-left transition-colors ${
                 n.id === id ? "border-accent bg-tint" : "border-transparent bg-page"
               }`}
             >

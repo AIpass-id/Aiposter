@@ -32,18 +32,25 @@ export default function PosterForm() {
         className={`flex flex-1 flex-col lg:px-9 lg:py-9 ${form.showResult ? "max-lg:hidden" : ""}`}
       >
         <div className="flex flex-col gap-4 max-lg:px-4 max-lg:pt-[1.125rem] max-lg:pb-4 lg:pb-5">
-          {step === 0 && <StepImage choices={choices} change={change} />}
-          {step === 1 && <StepProduct choices={choices} change={change} />}
-          {step === 2 && <StepStyle choices={choices} change={change} />}
-          {step === 3 && <StepLogo choices={choices} change={change} />}
-          {step === 4 && (
-            <StepFinish choices={choices} change={change} goTo={goTo} />
-          )}
+          {/* The key makes each step come in softly. */}
+          <div key={step} className="flex animate-rise flex-col gap-4">
+            {step === 0 && <StepImage choices={choices} change={change} />}
+            {step === 1 && <StepProduct choices={choices} change={change} />}
+            {step === 2 && <StepStyle choices={choices} change={change} />}
+            {step === 3 && <StepLogo choices={choices} change={change} />}
+            {step === 4 && (
+              <StepFinish choices={choices} change={change} goTo={goTo} />
+            )}
+          </div>
           {last && form.missing && (
             <p className="text-sm text-accent-dark">{form.missing}</p>
           )}
           <p role="status" className="text-sm text-accent-dark empty:hidden">
-            {form.message}
+            {form.busy ? (
+              <span className="animate-pulse">{form.message}</span>
+            ) : (
+              form.message
+            )}
           </p>
         </div>
         <BottomBar>

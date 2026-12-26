@@ -8,7 +8,7 @@ export default function Board({
 }) {
   return (
     <main
-      className={`relative flex flex-1 flex-col rounded-t-2xl bg-white lg:min-h-[39.375rem] lg:flex-none lg:rounded-3xl ${className}`}
+      className={`relative flex flex-1 flex-col rounded-t-2xl *:animate-fade bg-white lg:min-h-[39.375rem] lg:flex-none lg:rounded-3xl ${className}`}
     >
       {children}
     </main>

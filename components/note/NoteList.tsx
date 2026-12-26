@@ -34,7 +34,7 @@ export default function NoteList() {
         {notes.map((note) => (
           <li
             key={note.id}
-            className="flex items-center gap-3 border-b border-line py-3"
+            className="flex animate-rise items-center gap-3 border-b border-line py-3"
           >
             <div className="min-w-0 flex-1 text-sm break-words">
               <h3 className="text-[0.9375rem] font-semibold lg:text-sm">

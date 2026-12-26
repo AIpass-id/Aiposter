@@ -78,7 +78,7 @@ export default function StepImage({ choices, change }: StepProps) {
             variant="grey"
             onClick={() => change({ products: [...products, newProduct()] })}
           >
-            + Add product
+            + More Product
           </Button>
         )}
         <p className="text-[0.8125rem] text-soft lg:ml-auto">

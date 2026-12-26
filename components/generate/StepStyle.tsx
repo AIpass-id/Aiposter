@@ -79,7 +79,7 @@ export default function StepStyle({ choices, change }: StepProps) {
         <>
           <Input
             label="Describe the scene"
-            placeholder="Wooden table, soft morning light, a cup of tea behind the plate"
+            placeholder="ex: Wooden table, soft morning light, a cup of tea behind the plate"
             rows={3}
             value={choices.scene}
             onValue={(scene) => change({ scene })}

@@ -27,6 +27,8 @@ export type Poster = {
 };
 
 export type Account = {
+  /** Empty for accounts from before the register form asked for it. */
+  name: string;
   email: string;
   plan: "free" | "premium" | "expired";
   /** When premium ends or ended. */

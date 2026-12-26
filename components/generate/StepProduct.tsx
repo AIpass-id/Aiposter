@@ -37,7 +37,7 @@ export default function StepProduct({ choices, change }: StepProps) {
               onClick={() => {
                 if (!selected) pick(item);
               }}
-              className={`flex h-20 flex-col items-center justify-center gap-1.5 rounded-xl border-[1.5px] text-xs font-medium transition-colors lg:h-[5.75rem] lg:gap-2.5 lg:text-sm ${
+              className={`flex h-20 flex-col items-center justify-center gap-1.5 rounded-xl border-[1.5px] text-xs font-medium transition active:scale-[0.97] lg:h-[5.75rem] lg:gap-2.5 lg:text-sm ${
                 selected
                   ? "border-accent bg-tint text-accent-dark"
                   : "border-transparent bg-page hover:bg-tab"

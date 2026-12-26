@@ -19,6 +19,7 @@ export async function GET() {
   const endsAt: string | null = data?.ends_at ?? null;
   const active = endsAt !== null && new Date(endsAt).getTime() > Date.now();
   const account: Account = {
+    name: user.name,
     email: user.email,
     plan: endsAt === null ? "free" : active ? "premium" : "expired",
     endsAt,

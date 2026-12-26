@@ -50,7 +50,7 @@ function PremiumKey({ account }: { account: Account | null }) {
         />
       </summary>
       <form
-        className="flex flex-col gap-2 px-3 pb-3"
+        className="flex animate-rise flex-col gap-2 px-3 pb-3"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -111,14 +111,21 @@ export default function AccountDropdown() {
         <>
           <div onClick={() => setOpen(false)} className="fixed inset-0 z-20" />
           <div
-            className={`absolute top-full right-0 z-30 mt-2 w-60 rounded-xl bg-white py-1.5 shadow-2xl lg:w-56 ${
+            className={`absolute top-full right-0 z-30 mt-2 w-60 origin-top-right animate-pop rounded-xl bg-white py-1.5 shadow-2xl lg:w-56 ${
               account ? "" : "max-lg:hidden"
             }`}
           >
             {account ? (
               <>
                 <p className="flex items-center gap-2 px-3 py-2 text-sm text-soft">
-                  <span className="flex-1 truncate">{account.email}</span>
+                  <span className="min-w-0 flex-1">
+                    {account.name && (
+                      <span className="block truncate font-semibold text-ink">
+                        {account.name}
+                      </span>
+                    )}
+                    <span className="block truncate">{account.email}</span>
+                  </span>
                   {account.plan === "free" && (
                     <span className="rounded-full bg-page px-2 py-0.5 text-xs">
                       Free
@@ -159,11 +166,11 @@ export default function AccountDropdown() {
               <>
                 <div className="border-b border-line px-3 pt-1.5 pb-2">
                   <p className="text-lg leading-tight font-bold">
-                    {register ? "Register" : "Login"}
+                    {register ? "Create account" : "Login"}
                   </p>
                   <p className="mt-0.5 text-[0.8125rem] text-soft">
                     {register
-                      ? "Create your free account"
+                      ? "Register for free"
                       : "Log in to use our services"}
                   </p>
                 </div>

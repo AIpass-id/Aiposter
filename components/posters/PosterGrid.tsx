@@ -44,7 +44,7 @@ export default function PosterGrid({
               .map((poster) => {
                 const active = poster.id === selected;
                 return (
-                  <li key={poster.id}>
+                  <li key={poster.id} className="animate-rise">
                     <Link
                       href={`/posters/${poster.id}`}
                       scroll={false}

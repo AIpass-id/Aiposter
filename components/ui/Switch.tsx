@@ -21,7 +21,7 @@ export default function Switch<T extends string>({
           type="button"
           aria-pressed={option === value}
           onClick={() => onChange(option)}
-          className={`h-9 rounded-lg px-4 text-sm font-medium lg:h-7 ${
+          className={`h-9 rounded-lg px-4 text-sm font-medium transition lg:h-7 ${
             option === value ? "bg-white text-ink shadow-sm" : "text-soft"
           }`}
         >

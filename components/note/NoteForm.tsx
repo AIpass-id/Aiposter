@@ -25,14 +25,14 @@ export default function NoteForm() {
       <Title title="Add a note" text="Keep captions and promo ideas here." />
       <Input
         label="Title"
-        placeholder="Paket Hampers Lebaran"
+        placeholder="ex: Paket Hampers Lebaran"
         value={title}
         onValue={setTitle}
         required
       />
       <Input
         label="Caption"
-        placeholder="Promo details, prices or hashtags"
+        placeholder="ex: Promo details, prices or hashtags"
         rows={6}
         value={caption}
         onValue={setCaption}

@@ -26,7 +26,7 @@ export default function AuthPage({
         <p className="text-center text-2xl font-bold">AI Poster</p>
       </header>
       <main className="relative flex flex-1 flex-col justify-center rounded-t-[1.75rem] bg-white px-5 pt-6 pb-[7.75rem]">
-        <div className="mx-auto w-full max-w-md">
+        <div className="mx-auto w-full max-w-md animate-rise">
           <h1 className="text-center text-[2.5rem] leading-tight font-bold">
             {title}
           </h1>

@@ -36,5 +36,12 @@ type Supabase = NonNullable<Awaited<ReturnType<typeof getSupabase>>>;
 export async function getUser(supabase: Supabase) {
   const { data } = await supabase.auth.getClaims();
   if (!data) return null;
-  return { id: data.claims.sub, email: data.claims.email ?? "" };
+  const { sub, email, user_metadata } = data.claims;
+  const name: unknown = user_metadata?.name;
+  return {
+    id: sub,
+    email: email ?? "",
+    // People can change this themselves, so only use it to show it.
+    name: typeof name === "string" ? name.slice(0, 60) : "",
+  };
 }

@@ -35,7 +35,7 @@ export default function Tabs() {
             key={tab.href}
             href={tab.href}
             aria-current={on ? "page" : undefined}
-            className={`relative flex items-center justify-center gap-1.5 text-base font-semibold whitespace-nowrap max-lg:flex-1 max-[22.5rem]:text-sm lg:rounded-t-xl lg:text-lg ${
+            className={`relative flex items-center justify-center gap-1.5 text-base font-semibold whitespace-nowrap transition-colors max-lg:flex-1 max-[22.5rem]:text-sm lg:rounded-t-xl lg:text-lg ${
               on
                 ? "tab-curve rounded-t-[0.875rem] bg-white lg:h-12 lg:px-5"
                 : "text-white lg:h-[2.625rem] lg:bg-tab-dark lg:px-4 lg:hover:bg-accent-dark"

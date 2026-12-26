@@ -8,7 +8,7 @@ const variants = {
 };
 
 export function buttonClass(variant: keyof typeof variants, className = "") {
-  return `inline-flex h-[2.875rem] items-center justify-center rounded-[0.625rem] px-4 text-[0.9375rem] font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 lg:h-9 lg:text-sm ${variants[variant]} ${className}`;
+  return `inline-flex h-[2.875rem] items-center justify-center rounded-[0.625rem] px-4 text-[0.9375rem] font-semibold whitespace-nowrap transition enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 lg:h-9 lg:text-sm ${variants[variant]} ${className}`;
 }
 
 export default function Button({
