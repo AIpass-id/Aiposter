@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { findBetterColors, renderPoster, runDrawing } from "@/lib/draw";
 import type { Edit } from "@/lib/edit";
 import {
+  buildCheckPrompt,
   buildEditPrompt,
   buildPrompt,
   logoSize,
@@ -16,8 +17,11 @@ import {
 import type { SavedChoices } from "@/types";
 
 const model = "claude-opus-5-6";
-/** One is enough when the drawing works. The others are to repair a program that didn't run. */
-const maxRequests = 3;
+/** Drawing needs one request. The others are to repair a program that didn't run. */
+const drawRequests = 3;
+/** After the drawing, this many fresh Claudes look at it, each after the other. */
+const checks = 2;
+const checkRequests = 2;
 /** Claude stops here, so there is time left to finish (see maxDuration). */
 const maxTime = 230_000;
 /** Vercel limits an answer to 4.5 MB: this leaves room for four posters. */
@@ -62,8 +66,18 @@ type Pictures = {
   logo: File | null;
 };
 
+type Drawing = { poster: Buffer; code: string };
 /** The poster as a data URL, and the program that drew it. */
 type Made = { image: string; code: string };
+
+const finish = async ({ poster, code }: Drawing): Promise<Made> => ({
+  image: toDataUrl(await toJpeg(poster), "jpeg"),
+  code,
+});
+
+/** What Claude looks at: large enough to read, and cheaper. */
+const smallCopy = (poster: Buffer) =>
+  sharp(poster).resize(720).jpeg({ quality: 85 }).toBuffer();
 
 const pictureBlock = (picture: Buffer) => ({
   type: "image" as const,
@@ -92,9 +106,10 @@ async function readPictures({ choices, photos, logo }: Pictures) {
 }
 
 /**
- * Makes the posters. Claude writes a program that draws the
- * poster, once, and doesn't look at the result. When some posters fail, the
- * others are still returned.
+ * Makes the posters as data URLs. For each poster one Claude writes a program
+ * that draws it, a second one looks at the result and fixes it, and a third one
+ * does the same with the second version. When some posters fail, the others are
+ * still returned.
  */
 export async function makePosters(input: Pictures) {
   const { choices } = input;
@@ -110,28 +125,30 @@ export async function makePosters(input: Pictures) {
   );
 
   const signal = AbortSignal.timeout(maxTime);
+  const real = photos.map((photo) => toDataUrl(photo.data, "jpeg"));
   const results = await Promise.allSettled(
-    Array.from({ length: choices.count }, (_, variation) =>
-      makePoster({
+    Array.from({ length: choices.count }, async (_, variation) => {
+      const brief = buildPrompt(
+        { ...choices, showLogo: logo !== "" },
+        photos.map((photo) => photo.info),
+        variation,
+      );
+      const first = await askClaude({
         content: [
           ...small.flatMap((photo, i) => [
             { type: "text" as const, text: `${photoMark(i)}:` },
             pictureBlock(photo),
           ]),
-          {
-            type: "text",
-            text: buildPrompt(
-              { ...choices, showLogo: logo !== "" },
-              photos.map((photo) => photo.info),
-              variation,
-            ),
-          },
+          { type: "text", text: brief },
         ],
-        photos: photos.map((photo) => toDataUrl(photo.data, "jpeg")),
+        photos: real,
         logo,
+        requests: drawRequests,
         signal,
-      }),
-    ),
+      });
+      if (!first) throw new Error("Claude didn't finish a drawing.");
+      return finish(await checkPoster(first, { brief, photos: real, logo, signal }));
+    }),
   );
 
   const posters: Made[] = [];
@@ -143,6 +160,38 @@ export async function makePosters(input: Pictures) {
   return posters;
 }
 
+/** Each time a new Claude, which didn't make the version it looks at. */
+async function checkPoster(
+  drawing: Drawing,
+  input: { brief: string; photos: string[]; logo: string; signal: AbortSignal },
+) {
+  let best = drawing;
+  for (let i = 0; i < checks; i++) {
+    try {
+      const fixed = await askClaude({
+        content: [
+          pictureBlock(await smallCopy(best.poster)),
+          { type: "text", text: buildCheckPrompt(input.brief, best.code) },
+        ],
+        photos: input.photos,
+        logo: input.logo,
+        code: best.code,
+        requests: checkRequests,
+        signal: input.signal,
+      });
+      // Nothing was drawn when nothing was wrong.
+      if (fixed) best = fixed;
+    } catch (error) {
+      // Too slow or too busy to check: the last version is still good to have.
+      console.warn(
+        "A poster wasn't checked:",
+        error instanceof Error ? error.message.slice(0, 300) : error,
+      );
+    }
+  }
+  return best;
+}
+
 /** Changes one poster: Claude sees it and repairs parts of its program. */
 export async function editPoster(input: Pictures & { edit: Edit }) {
   const { code, wish } = input.edit;
@@ -150,17 +199,19 @@ export async function editPoster(input: Pictures & { edit: Edit }) {
   const links = photos.map((photo) => toDataUrl(photo.data, "jpeg"));
   // The program comes from the browser, so it runs in the sandbox like any other.
   const now = await drawPoster(code, links, logo);
-  const small = await sharp(now).resize(720).jpeg({ quality: 85 }).toBuffer();
-  return makePoster({
+  const edited = await askClaude({
     content: [
-      pictureBlock(small),
+      pictureBlock(await smallCopy(now)),
       { type: "text", text: buildEditPrompt(code, wish) },
     ],
     photos: links,
     logo,
     code,
+    requests: drawRequests,
     signal: AbortSignal.timeout(maxTime),
   });
+  if (!edited) throw new Error("Claude didn't make the change.");
+  return finish(edited);
 }
 
 /** Runs the program and makes sure that all text can be read. */
@@ -184,23 +235,27 @@ async function logoCode(file: File, choices: SavedChoices) {
   return `<image href="${toDataUrl(png, "png")}" x="${x}" y="${y}" width="${logoSize}" height="${logoSize}" preserveAspectRatio="${side}YMid meet" opacity="${choices.logoOpacity / 100}"/>`;
 }
 
-async function makePoster(input: {
+/** One chat with Claude, until a drawing works. null when it drew nothing. */
+async function askClaude(input: {
   content: BetaContentBlockParam[];
   photos: string[];
   logo: string;
-  /** The program to change, for an edit. */
+  /** The program to change, for a check or an edit. */
   code?: string;
+  /** The most requests of this chat. */
+  requests: number;
   signal: AbortSignal;
-}): Promise<Made> {
+}): Promise<Drawing | null> {
   let code = input.code ?? "";
-  let poster: Buffer | null = null;
+  const done: Drawing[] = [];
 
   async function draw(next: string) {
     if (typeof next !== "string") throw new Error("The program is missing.");
     // Keep it when it fails too, so Claude can repair it with a small change.
     code = next;
     try {
-      poster = await drawPoster(next, input.photos, input.logo);
+      const poster = await drawPoster(next, input.photos, input.logo);
+      done.push({ poster, code: next });
     } catch (error) {
       // Claude gets this too, and repairs it: that costs another request.
       console.warn(
@@ -231,7 +286,7 @@ async function makePoster(input: {
     betaTool({
       name: "change_drawing",
       description:
-        "Changes parts of the last program and runs it again. For an edit, or to repair a program that didn't run.",
+        "Changes parts of the last program and runs it again. For an edit, to fix what looks wrong, or to repair a program that didn't run.",
       inputSchema: {
         type: "object",
         properties: {
@@ -289,7 +344,7 @@ async function makePoster(input: {
           content: input.content,
         },
       ],
-      max_iterations: maxRequests,
+      max_iterations: input.requests,
       stream: true,
     },
     { signal: input.signal },
@@ -299,12 +354,11 @@ async function makePoster(input: {
     console.info(
       `Claude (${used}): ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
     );
-    // Draws now. When that worked, nothing is left to ask Claude.
+    // Draws now. When that worked, nothing is left to ask this Claude.
     await runner.generateToolResponse();
-    if (poster) break;
+    if (done.length > 0) break;
   }
-  if (!poster) throw new Error("Claude didn't finish a drawing.");
-  return { image: toDataUrl(await toJpeg(poster), "jpeg"), code };
+  return done.at(-1) ?? null;
 }
 
 async function toJpeg(poster: Buffer) {

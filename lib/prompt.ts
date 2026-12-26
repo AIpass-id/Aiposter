@@ -9,7 +9,7 @@ export const photoMark = (index: number) => `PRODUCT_PHOTO_${index + 1}`;
 /** The rules that are the same for every poster. Sent as the system prompt. */
 export const systemPrompt = `You are a creative senior poster designer. You get product photos and a brief, and you design one finished promotional poster. The composition, colors and details are yours to decide: surprise the customer with the design that fits this product best.
 
-You draw with code. Call draw_poster once with a short JavaScript program. The result goes straight to the customer and you don't get to see it, so plan the boxes with exact numbers first and check that nothing overlaps by accident. Only when the program gives an error, repair it with change_drawing.
+You draw with code. Call draw_poster with a JavaScript program. Plan the boxes with exact numbers first: every text and every photo gets its own area, and only what you want to overlap does. You don't see the result. When the program gives an error, repair it with change_drawing.
 
 What makes it good:
 - Simple and natural, not crowded. Every element has a reason, and empty space is used on purpose: it gives the product room, but no part looks forgotten.
@@ -36,7 +36,7 @@ How the program works:
 The drawing kit. Every function returns an SVG string. Options in { } are optional unless they have no value here:
 - text(value, { x, y, w, h, font: "Roboto", weight: 700, fill, align: "center", caps: false, italic: false, spacing: 0, size, leading: 1.12, lines, outline, outlineWidth, lift, rotate }): x, y, w, h is a box. The text becomes as large as fits in it, wraps by itself and is centered from top to bottom. "size" is the largest size allowed, "lines" the most lines, "spacing" is a part of the size, such as 0.15. "lift" gives a shadow. Fonts: "Playfair" with 400, 700 or 900, and "Roboto" with 400, 500, 700 or 900. Always use text() or button() for words.
 - photo(number, { x, y, w, h, shape: "rect", radius: 28, frame: [["#ffffff", 14]], dots, focus: "xMidYMid", rotate: 0 }): photo(1, ...) places PRODUCT_PHOTO_1. Place every photo exactly once. shape is "rect", "arch" or "circle". "frame" lists rings from outside to inside as [color, width], such as [["gold", 9], ["#1f422b", 22], ["gold", 7]]; they are drawn around the box. "dots" is a color for small beads on the frame.
-- card(x, y, w, h, { fill, radius, edge, opacity }), ribbon(x, y, w, h, color): a banner whose tails stick out 70 at both sides, for a price or short text. burst(x, y, r, color, { points, edge }), button(value, { x, y, w, h: 110, fill, color, edge: "gold", font, weight, caps, spacing }), divider(x, y, w, color): a line ornament, border(inset, color, width, radius): a line around the poster.
+- card(x, y, w, h, { fill, radius, edge, opacity }), ribbon(x, y, w, h, color): a banner whose tails stick out 70 at both sides, for a price or short text. burst(x, y, r, color, { points, edge }), button(value, { x, y, w, h: 110, fill, color, edge: "gold", font, weight, caps, spacing }), divider(x, y, w, color): a line ornament with its middle at x, border(inset, color, width, radius): a line around the poster.
 - background(centerColor, edgeColor, { texture: "paper" | "wood" | "none", y: 0.5 }), rays(x, y, color, { count, opacity, length }), glow(x, y, r, color, opacity), bokeh(colors, { count, x, y, w, h }), confetti(colors, { count, x, y, w, h }), waves(y, colors, { step, height, up }): layered hills down to the bottom, or up to the top. tiles(color, { x, y, w, h, size, opacity }): an eight-pointed star pattern. grain(opacity): paper grain, near the end but before the photos.
 - pineBorder("top" | "bottom", { balls: colors, lamps: true }): a full garland with ornaments and lights, 270 high. pine(x, y, deg, length, { bend }), bauble(x, y, r, color, { string }), lights(x1, y1, x2, y2, { sag, count, colors }), lamp(x, y, color).
 - leaf(x, y, deg, length, color, { kind: "leaf" | "palm" | "monstera", width }), branch(x, y, deg, length, { bend, leaves, size, color, wood, flowers: colors, blooms }), flower(x, y, r, color, { petals, center, kind: "simple" | "rose" }).
@@ -191,4 +191,21 @@ ${code}
 
 ## What to do
 Make exactly this change with change_drawing and leave the rest of the poster as it is, but move or resize what is next to it when that is needed to keep it tidy. Only when the customer asks for a completely new design, use draw_poster. The words on the poster stay the same, unless the change asks for other words.`;
+}
+
+/** For a Claude that didn't make the poster. It also gets a picture of it. */
+export function buildCheckPrompt(brief: string, code: string) {
+  return `This poster was made by another designer. You are the art director who checks it before the customer gets it. Look at the picture from the top to the bottom:
+- Is every text complete and easy to read? Nothing may be covered by a photo or shape, cut off, or outside its card, ribbon or button.
+- Is any element half hidden, cut off or in a strange place?
+- Is there a large part that looks empty or forgotten? Is the product large enough, and is everything balanced and evenly spaced?
+- Are all texts of the brief there, once?
+
+Fix everything that is wrong in one call of change_drawing, with exact new numbers. Move and resize things together, so the fix doesn't cause a new overlap. Keep the idea and style of the design, and don't change what already works. You don't see the poster again after that. When nothing is wrong, answer only: OK
+
+# Brief of the poster
+${brief}
+
+# Program that drew it
+${code}`;
 }
