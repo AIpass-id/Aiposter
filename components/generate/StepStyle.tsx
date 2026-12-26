@@ -4,7 +4,6 @@ import PosterImage from "@/components/ui/PosterImage";
 import Switch from "@/components/ui/Switch";
 import Title from "@/components/ui/Title";
 import { events } from "@/data/events";
-import { extras } from "@/data/options";
 import { products } from "@/data/products";
 import { themes } from "@/data/themes";
 import type { StepProps } from "@/hooks/usePosterForm";
@@ -76,42 +75,13 @@ export default function StepStyle({ choices, change }: StepProps) {
           })}
         </div>
       ) : (
-        <>
-          <Input
-            label="Describe the scene"
-            placeholder="ex: Wooden table, soft morning light, a cup of tea behind the plate"
-            rows={3}
-            value={choices.scene}
-            onValue={(scene) => change({ scene })}
-          />
-          <div className="flex flex-col gap-3 lg:flex-row lg:gap-6">
-            {Object.entries(extras).map(([title, names]) => (
-              <div key={title} className="flex-1">
-                <h3 className="mb-2 text-sm font-semibold">{title}</h3>
-                <div className="flex flex-wrap gap-2">
-                  {names.map((name) => {
-                    const selected = choices.extras.includes(name);
-                    return (
-                      <Chip
-                        key={name}
-                        selected={selected}
-                        onClick={() =>
-                          change({
-                            extras: selected
-                              ? choices.extras.filter((x) => x !== name)
-                              : [...choices.extras, name],
-                          })
-                        }
-                      >
-                        {name}
-                      </Chip>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
+        <Input
+          label="Describe the scene"
+          placeholder="ex: Wooden table, soft morning light, a cup of tea behind the plate"
+          rows={3}
+          value={choices.scene}
+          onValue={(scene) => change({ scene })}
+        />
       )}
     </>
   );

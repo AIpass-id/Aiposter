@@ -1,11 +1,10 @@
 import { events } from "@/data/events";
-import { extras, positions } from "@/data/options";
+import { positions } from "@/data/options";
 import { products } from "@/data/products";
 import { sizes } from "@/data/sizes";
 import { maxProducts } from "@/lib/products";
 import type { SavedChoices, SavedProduct } from "@/types";
 
-const allExtras = Object.values(extras).flat();
 const eventNames = events.map((e) => e.name);
 const sizeNames = sizes.map((s) => s.name);
 
@@ -62,9 +61,6 @@ export function readChoices(input: unknown): SavedChoices | null {
     count,
     size,
     scene: text(c.scene, 500),
-    extras: Array.isArray(c.extras)
-      ? allExtras.filter((name) => (c.extras as unknown[]).includes(name))
-      : [],
     headline: text(c.headline, 100),
     tagline: text(c.tagline, 200),
     buttonText: text(c.buttonText, 40),

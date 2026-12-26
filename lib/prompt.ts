@@ -169,8 +169,6 @@ export function buildPrompt(
             c.scene.trim()
               ? `The customer describes the scene: ${quote(c.scene)}`
               : plainLook,
-            c.extras.length > 0 &&
-              `Add a small 3D-looking element for each of these: ${c.extras.join(", ")}. A social media name is only an icon, without words. Any other is a badge with that text.`,
           ],
     ),
     section("Event", [event?.look]),

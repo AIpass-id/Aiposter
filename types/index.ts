@@ -87,7 +87,6 @@ export type SavedChoices = {
   themeMode: "Preset" | "Custom";
   theme: string;
   scene: string;
-  extras: string[];
   headline: string;
   tagline: string;
   buttonText: string;

@@ -26,7 +26,6 @@ const start: Omit<PosterChoices, "products"> = {
   themeMode: "Preset",
   theme: products[0].themes[0],
   scene: "",
-  extras: [],
   headline: "",
   tagline: "",
   buttonText: "",
