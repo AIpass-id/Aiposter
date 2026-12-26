@@ -1,14 +1,23 @@
 import { isClaudeReady, isPicture, makePosters } from "@/lib/ai";
 import { readChoices } from "@/lib/choices";
+import { findMissingType } from "@/lib/products";
 import { fail, notLoggedIn, notSetUp, reply } from "@/lib/reply";
 import { getSupabase, getUser } from "@/lib/supabase/server";
+import { getVisitor } from "@/lib/visitor";
+
+/** Why a free account can't make a poster now. See supabase/limits.sql. */
+const limits: Record<string, string> = {
+  used: "Your free poster is used. It is 1 for all accounts on this device or internet connection. Use a premium key to make more.",
+  wait: "A free poster is already being made. Try again in a few minutes.",
+  tries: "Too many tries today. Please try again tomorrow.",
+};
 
 /** Claude draws, looks and fixes, so this takes minutes. In seconds. */
 export const maxDuration = 300;
 
 /**
  * Makes the posters and saves them in My posters. Only for logged-in users,
- * with a daily limit, because every poster costs money.
+ * with a limit for free accounts, because every poster costs money.
  */
 export async function POST(request: Request) {
   // First, so strangers can't send big files.
@@ -37,6 +46,8 @@ export async function POST(request: Request) {
   if (choices.products.some((p) => !p.name)) {
     return fail("Add a name for each product first.", 400);
   }
+  const missingType = findMissingType(choices);
+  if (missingType) return fail(missingType, 400);
   const files = [...photos, logo].filter((file) => file instanceof File);
   if (files.reduce((sum, file) => sum + file.size, 0) > 4 * 1024 * 1024) {
     return fail("The photos are too large together. Use smaller ones.", 413);
@@ -48,27 +59,26 @@ export async function POST(request: Request) {
     return fail("The poster AI isn't set up yet.", 503);
   }
 
-  // Before counting, so a wrong key or no credit doesn't use up someone's daily limit.
+  // Before counting, so a wrong key or no credit doesn't use up someone's free poster.
   if (!(await isClaudeReady())) {
     return fail(
-      "The poster AI isn't connected right now. This didn't use your daily limit.",
+      "The poster AI isn't connected right now. This didn't use your free poster.",
       503,
     );
   }
 
-  // The limits are in supabase/schema.sql. Failed tries count too: they cost.
+  const visitor = await getVisitor();
   const allowed = await supabase.rpc("start_generation", {
     amount: choices.count,
+    from_device: visitor.device,
+    from_network: visitor.network,
   });
   if (allowed.error) {
     console.error("Checking the limit failed:", allowed.error.message);
-    return fail("Your daily limit couldn't be checked. Please try again.", 502);
+    return fail("Your limit couldn't be checked. Please try again.", 502);
   }
-  if (!allowed.data) {
-    return fail(
-      "This goes over your daily limit. Make fewer posters or try again tomorrow.",
-      429,
-    );
+  if (allowed.data !== "ok") {
+    return fail(limits[allowed.data] ?? limits.used, 429);
   }
 
   let images: (string | null)[];
@@ -80,7 +90,13 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("Making posters failed:", error);
-    return fail("The posters couldn't be made. Please try again.", 502);
+    return fail("The posters couldn't be made. Please try again in a few minutes.", 502);
+  }
+
+  // Only now the free poster is used up, so a failed try doesn't cost it.
+  const finished = await supabase.rpc("finish_generation");
+  if (finished.error) {
+    console.error("Counting the poster failed:", finished.error.message);
   }
 
   // Another account may own this id by now. Then it becomes a new poster.

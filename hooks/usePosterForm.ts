@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { useAccount } from "@/hooks/useAccount";
 import { events } from "@/data/events";
 import { products } from "@/data/products";
 import { steps } from "@/data/steps";
@@ -16,6 +17,7 @@ import type { Poster, PosterChoices, SavedChoices, Version } from "@/types";
 
 const start: Omit<PosterChoices, "products"> = {
   product: products[0].name,
+  otherProduct: "",
   type: products[0].types[0],
   event: events[0].name,
   themeMode: "Preset",
@@ -58,7 +60,10 @@ export function usePosterForm() {
   /** Mobile only: the result has its own screen. */
   const [showResult, setShowResult] = useState(false);
 
-  const missing = findMissing(choices.products);
+  /** Free accounts make one poster. The server checks this too. */
+  const premium = useAccount()?.plan === "premium";
+  const count = premium ? choices.count : 1;
+  const missing = findMissing(choices);
 
   function change(values: Partial<PosterChoices>) {
     setChoices((old) => ({ ...old, ...values }));
@@ -87,7 +92,7 @@ export function usePosterForm() {
       );
       const body = new FormData();
       // The server only takes the choices it knows.
-      body.set("choices", JSON.stringify(choices));
+      body.set("choices", JSON.stringify({ ...choices, count }));
       for (const photo of photos) body.append("photo", photo, "photo.jpg");
       if (choices.showLogo && choices.logo) {
         body.set("logo", await shrinkLogo(choices.logo), "logo.png");
@@ -179,6 +184,7 @@ export function usePosterForm() {
     busy,
     message,
     missing,
+    premium,
     generate,
     open,
   };

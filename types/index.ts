@@ -77,6 +77,9 @@ export type SavedChoices = {
   /** In the same order as the photos. */
   products: SavedProduct[];
   product: string;
+  /** What the product is, when "product" is "Other". */
+  otherProduct: string;
+  /** One from data/products.ts, or typed. */
   type: string;
   event: string;
   themeMode: "Preset" | "Custom";

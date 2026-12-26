@@ -34,7 +34,6 @@ export function readChoices(input: unknown): SavedChoices | null {
   const c = input as Record<string, unknown>;
   const items = readProducts(c);
   const product = products.find((p) => p.name === c.product);
-  const type = oneOf(c.type, product?.types ?? []);
   const event = oneOf(c.event, eventNames);
   // A product without themes has an empty theme, and is always "Custom".
   const themes: string[] = product?.themes.length ? product.themes : [""];
@@ -42,7 +41,7 @@ export function readChoices(input: unknown): SavedChoices | null {
   const themeMode = oneOf(c.themeMode, ["Preset", "Custom"] as const);
   const logoPosition = oneOf(c.logoPosition, positions);
   const count = c.count === 1 || c.count === 4 ? c.count : null;
-  if (!items || !product || !type || !event || theme === undefined) return null;
+  if (!items || !product || !event || theme === undefined) return null;
   if (!themeMode || (themeMode === "Preset" && !theme)) return null;
   if (!logoPosition || !count) return null;
 
@@ -50,7 +49,8 @@ export function readChoices(input: unknown): SavedChoices | null {
   return {
     products: items,
     product: product.name,
-    type,
+    otherProduct: product.name === "Other" ? text(c.otherProduct, 60) : "",
+    type: text(c.type, 60),
     event,
     theme,
     themeMode,

@@ -1,5 +1,6 @@
 -- AI Poster database.
 -- Run this once in Supabase: SQL Editor > New query > paste > Run.
+-- Then run limits.sql and admin.sql the same way.
 -- Pictures are not stored here. They stay in each user's browser.
 
 -- 1. Posters and their versions ------------------------------------------
@@ -46,9 +47,10 @@ create table public.premium_keys (
   created_at timestamptz not null default now()
 );
 
--- 3. Daily limit ---------------------------------------------------------
+-- 3. Limits --------------------------------------------------------------
 
 -- One row per Generate click, so nobody can spend too much on the AI.
+-- The limit itself is in limits.sql.
 create table public.generations (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users on delete cascade,
@@ -137,53 +139,7 @@ $$;
 revoke execute on function public.activate_premium_key(text) from public, anon;
 grant execute on function public.activate_premium_key(text) to authenticated;
 
--- 6. Check the daily limit -------------------------------------------------
-
--- Returns true and counts the posters, or false when it is too many.
--- To change the limits, edit the two numbers and run this function again.
-create or replace function public.start_generation(amount int)
-returns boolean
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  free_limit constant int := 4;      -- posters in 24 hours
-  premium_limit constant int := 20;  -- posters in 24 hours
-  me uuid := auth.uid();
-  my_limit int := free_limit;
-  used int;
-begin
-  if me is null then
-    raise exception 'Not logged in';
-  end if;
-
-  -- One at a time per user, so two clicks at once can't pass together.
-  perform pg_advisory_xact_lock(hashtextextended(me::text, 0));
-
-  if exists (
-    select 1 from public.premium p where p.user_id = me and p.ends_at > now()
-  ) then
-    my_limit := premium_limit;
-  end if;
-
-  select coalesce(sum(g.image_count), 0) into used
-  from public.generations g
-  where g.user_id = me and g.created_at > now() - interval '24 hours';
-
-  if used + amount > my_limit then
-    return false;
-  end if;
-
-  insert into public.generations (user_id, image_count) values (me, amount);
-  return true;
-end;
-$$;
-
-revoke execute on function public.start_generation(int) from public, anon;
-grant execute on function public.start_generation(int) to authenticated;
-
--- 7. Save a poster ---------------------------------------------------------
+-- 6. Save a poster ---------------------------------------------------------
 
 -- Adds a version to old_poster, or makes a new poster when that isn't found.
 -- It runs with the user's own rights, so the rules of part 4 count here too.

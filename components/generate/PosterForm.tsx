@@ -39,7 +39,12 @@ export default function PosterForm() {
             {step === 2 && <StepStyle choices={choices} change={change} />}
             {step === 3 && <StepLogo choices={choices} change={change} />}
             {step === 4 && (
-              <StepFinish choices={choices} change={change} goTo={goTo} />
+              <StepFinish
+                choices={choices}
+                change={change}
+                goTo={goTo}
+                premium={form.premium}
+              />
             )}
           </div>
           {last && form.missing && (

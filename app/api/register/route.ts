@@ -1,5 +1,6 @@
 import { fail, notSetUp, readJson, reply } from "@/lib/reply";
 import { getSupabase } from "@/lib/supabase/server";
+import { getVisitor } from "@/lib/visitor";
 
 /** What the user can do about each problem. */
 const problems: Record<string, [message: string, status: number]> = {
@@ -36,10 +37,27 @@ export async function POST(request: Request) {
   const supabase = await getSupabase();
   if (!supabase) return notSetUp();
 
+  // At most 3 accounts per device: see supabase/limits.sql.
+  const visitor = await getVisitor();
+  const allowed = await supabase.rpc("can_register", {
+    from_device: visitor.device,
+    from_network: visitor.network,
+  });
+  if (allowed.error) {
+    console.error("Checking the accounts failed:", allowed.error.message);
+    return fail("Registration didn't work. Please try again.", 502);
+  }
+  if (!allowed.data) {
+    return fail(
+      "Too many accounts were made on this device or internet connection. Please log in.",
+      429,
+    );
+  }
+
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { data: { name } },
+    options: { data: { name, ...visitor } },
   });
   // For an email that is already used, Supabase may also answer without an
   // error. That way strangers can't find out who has an account.

@@ -1,4 +1,5 @@
 import { events } from "@/data/events";
+import { products as productTypes } from "@/data/products";
 import { plainLook, themes } from "@/data/themes";
 import type { LogoPosition, SavedChoices, SavedProduct } from "@/types";
 
@@ -137,6 +138,9 @@ export function buildPrompt(
     c.tagline.trim() && `Tagline: ${quote(c.tagline)}`,
     c.buttonText.trim() && `Call to action: ${quote(c.buttonText)}`,
   ];
+  // Typed words are quoted, so the rules can tell them from ours.
+  const known = productTypes.find((p) => p.name === c.product)?.types ?? [];
+  const type = known.includes(c.type) ? c.type : quote(c.type);
   const products = groupProducts(c.products);
   const several = products.length > 1;
   const items = products.map((p, i) =>
@@ -154,7 +158,10 @@ export function buildPrompt(
 
   return [
     `Create a premium ${occasion} poster for a small business. It shows ${several ? `${products.length} products` : "one product"}, in the ${photos.length > 1 ? `${photos.length} photos` : "photo"} above.`,
-    section("Business", [`Sells: ${c.product}, ${c.type}`]),
+    section("Business", [
+      `Sells: ${c.product === "Other" ? quote(c.otherProduct) : c.product}`,
+      `Type: ${type}`,
+    ]),
     section("Products", items),
     section("Poster text", text),
     section(
