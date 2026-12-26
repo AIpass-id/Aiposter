@@ -6,10 +6,24 @@ import {
   newQuickJSWASMModule,
   shouldInterruptAfterDeadline,
 } from "quickjs-emscripten";
+import sharp from "sharp";
+import { kit } from "@/lib/kit";
 import { photoMark } from "@/lib/prompt";
 
+/** A text that the kit placed, to check if it can be read. */
+type PlacedText = {
+  value: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fill: string;
+  size: number;
+};
+
 /**
- * Runs the drawing program that Claude wrote and returns its SVG. It runs in a
+ * Runs the drawing program that Claude wrote, after our kit of drawing tools,
+ * and returns its SVG and the texts the kit placed. It runs in a
  * sandbox (QuickJS): no files, no network, no keys, and it is stopped when it
  * takes too long. The messages of the errors go back to Claude.
  */
@@ -21,18 +35,29 @@ export async function runDrawing(code: string, photoCount: number) {
   runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + 3000));
   const context = runtime.newContext();
   try {
-    const result = context.evalCode(`(function () {\n${code}\n})()`);
+    const result = context.evalCode(`(function () {
+${kit}
+const drawn = (function () {
+${code}
+})();
+if (typeof drawn !== "string") throw new Error("The program has to return the SVG as a string.");
+return JSON.stringify({
+  svg: drawn.trim().replace(/^<svg\\b[^>]*>/, (root) => root + "<defs>" + defs.join("") + "</defs>"),
+  texts: written,
+});
+})()`);
     if (result.error) {
       const error = context.dump(result.error);
       result.error.dispose();
       throw new Error(`The program failed: ${error?.message ?? error}`);
     }
-    const svg: unknown = context.dump(result.value);
+    const answer: unknown = context.dump(result.value);
     result.value.dispose();
-    if (typeof svg !== "string") {
-      throw new Error("The program has to return the SVG as a string.");
-    }
-    return checkSvg(svg.trim(), photoCount);
+    const { svg, texts } = JSON.parse(String(answer)) as {
+      svg: string;
+      texts: PlacedText[];
+    };
+    return { svg: checkSvg(svg, photoCount), texts };
   } finally {
     try {
       context.dispose();
@@ -117,4 +142,70 @@ export async function renderPoster(
     },
   });
   return picture.asPng();
+}
+
+/** How light a color looks, from 0 to 1. */
+function lightness([r, g, b]: number[]) {
+  const [x, y, z] = [r, g, b].map((v) =>
+    v <= 10 ? v / 3295 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+  );
+  return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+}
+
+/** Finds texts that are hard to read or that touch each other. */
+export async function findTextProblems(poster: Buffer, texts: PlacedText[]) {
+  const { data, info } = await sharp(poster)
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const scale = info.width / 1080;
+  const problems: string[] = [];
+
+  texts.slice(0, 40).forEach((text, i) => {
+    const fill = /^#[0-9a-f]{6}$/i.test(text.fill)
+      ? [1, 3, 5].map((n) => parseInt(text.fill.slice(n, n + 2), 16))
+      : null;
+    if (fill) {
+      // The background is every pixel that doesn't have the color of the text.
+      const behind: number[] = [];
+      const [left, top, right, bottom] = [
+        Math.max(0, text.x),
+        Math.max(0, text.y),
+        Math.min(1079, text.x + text.w),
+        Math.min(1919, text.y + text.h),
+      ].map((v) => Math.floor(v * scale));
+      for (let y = top; y < bottom; y += 2) {
+        for (let x = left; x < right; x += 2) {
+          const at = (y * info.width + x) * 3;
+          const pixel = [data[at], data[at + 1], data[at + 2]];
+          const distance = Math.hypot(...pixel.map((v, n) => v - fill[n]));
+          if (distance > 40) behind.push(lightness(pixel));
+        }
+      }
+      behind.sort((a, b) => a - b);
+      const back = behind[behind.length >> 1] ?? lightness(fill);
+      const front = lightness(fill);
+      const contrast =
+        (Math.max(back, front) + 0.05) / (Math.min(back, front) + 0.05);
+      if (contrast < (text.size < 60 ? 4 : 3)) {
+        problems.push(
+          `"${text.value}" is hard to read: contrast ${contrast.toFixed(1)}. Use a much lighter or darker color.`,
+        );
+      }
+    }
+    for (const other of texts.slice(i + 1, 40)) {
+      if (
+        text.x < other.x + other.w &&
+        other.x < text.x + text.w &&
+        text.y < other.y + other.h &&
+        other.y < text.y + text.h
+      ) {
+        problems.push(`"${text.value}" and "${other.value}" overlap.`);
+      }
+    }
+    if (text.x < 60 || text.x + text.w > 1020) {
+      problems.push(`"${text.value}" is too close to the side.`);
+    }
+  });
+  return problems;
 }

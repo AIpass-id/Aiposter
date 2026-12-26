@@ -2,7 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import sharp from "sharp";
-import { renderPoster, runDrawing } from "@/lib/draw";
+import { findTextProblems, renderPoster, runDrawing } from "@/lib/draw";
 import {
   buildPrompt,
   logoSize,
@@ -119,6 +119,15 @@ async function makePoster(input: {
   signal: AbortSignal;
 }) {
   const photos = input.photos.map((photo) => toDataUrl(photo, "jpeg"));
+  // Claude looks at small copies: they cost fewer tokens. The poster gets the real ones.
+  const small = await Promise.all(
+    input.photos.map((photo) =>
+      sharp(photo)
+        .resize(900, 900, { fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 85 })
+        .toBuffer(),
+    ),
+  );
   let code = "";
   let drawings = 0;
   /** The newest drawing that worked. */
@@ -128,12 +137,14 @@ async function makePoster(input: {
     if (drawings >= maxDrawings) return "No drawings left. Reply with: done.";
     // Keep it when it fails too, so Claude can repair it with a small change.
     code = next;
-    const drawn = await runDrawing(next, photos.length);
-    const preview = await sharp(
-      await renderPoster(drawn, { photos, logo: input.logo, width: 720 }),
-    )
-      .jpeg({ quality: 85 })
-      .toBuffer();
+    const { svg: drawn, texts } = await runDrawing(next, photos.length);
+    const picture = await renderPoster(drawn, {
+      photos,
+      logo: input.logo,
+      width: 720,
+    });
+    const problems = await findTextProblems(picture, texts);
+    const preview = await sharp(picture).jpeg({ quality: 85 }).toBuffer();
     svg = drawn;
     drawings++;
     return [
@@ -147,7 +158,10 @@ async function makePoster(input: {
       },
       {
         type: "text" as const,
-        text: `This is the poster now. Drawings left: ${maxDrawings - drawings}.`,
+        text: [
+          `This is the poster now. Drawings left: ${maxDrawings - drawings}.`,
+          ...problems,
+        ].join("\n"),
       },
     ];
   }
@@ -156,7 +170,7 @@ async function makePoster(input: {
     betaTool({
       name: "draw_poster",
       description:
-        "Runs a JavaScript program that returns the poster as an SVG string, and shows the result as a picture. Use it for the first drawing.",
+        "Runs a JavaScript program that returns the poster made with the kit, and shows the result as a picture. Use it for the first drawing.",
       inputSchema: {
         type: "object",
         properties: {
@@ -229,7 +243,7 @@ async function makePoster(input: {
           {
             role: "user",
             content: [
-              ...input.photos.flatMap((photo, i) => [
+              ...small.flatMap((photo, i) => [
                 { type: "text" as const, text: `${photoMark(i)}:` },
                 {
                   type: "image" as const,
@@ -251,10 +265,13 @@ async function makePoster(input: {
       { signal: input.signal },
     );
     for await (const turn of runner) {
-      const { stop_reason, usage } = await turn.finalMessage();
+      const { model: used, stop_reason, usage } = await turn.finalMessage();
       console.info(
-        `Claude: ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
+        `Claude (${used}): ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
       );
+      // Draws now. After the last drawing nothing is left to ask Claude.
+      await runner.generateToolResponse();
+      if (drawings >= maxDrawings) break;
     }
   } catch (error) {
     // Out of time or no connection: a drawing that worked is still good.
