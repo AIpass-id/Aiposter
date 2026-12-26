@@ -6,11 +6,13 @@ import { steps } from "@/data/steps";
 import { api, messageOf } from "@/lib/api";
 import {
   loadImage,
+  logoKey,
   photoKey,
   posterKey,
   saveImage,
   shrinkLogo,
   shrinkPhoto,
+  sourceKey,
 } from "@/lib/images";
 import { emptyProduct, findMissing, newProduct } from "@/lib/products";
 import type { Poster, PosterChoices, SavedChoices, Version } from "@/types";
@@ -36,11 +38,18 @@ const start: Omit<PosterChoices, "products"> = {
 };
 
 type Generated = {
-  images: (string | null)[];
+  images: string[];
+  /** The programs that drew them. */
+  codes: string[];
   posterId: string | null;
   versionId: string;
   saved: boolean | "error";
 };
+
+/** What an edit needs from the poster it changes. */
+type Source = { code: string; choices: SavedChoices };
+
+const readBlob = async (link: string) => (await fetch(link)).blob();
 
 /** Keeps the choices while moving between steps, and the posters made. */
 export function usePosterForm() {
@@ -57,6 +66,8 @@ export function usePosterForm() {
   const [picked, setPicked] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  /** Under the edit bar, beside the poster. */
+  const [editMessage, setEditMessage] = useState("");
   /** Mobile only: the result has its own screen. */
   const [showResult, setShowResult] = useState(false);
 
@@ -78,6 +89,50 @@ export function usePosterForm() {
   function pickVersion(id: string) {
     setVersionId(id);
     setPicked(0);
+    setEditMessage("");
+  }
+
+  /** Keeps the pictures in this browser and shows them. Returns a problem or "". */
+  async function show(made: Generated, sent: FormData, note?: string) {
+    let problem = "";
+    try {
+      for (const [i, photo] of sent.getAll("photo").entries()) {
+        await saveImage(photoKey(made.versionId, i), photo as File);
+      }
+      const logo = sent.get("logo");
+      if (logo) await saveImage(logoKey(made.versionId), logo as File);
+      const saved = JSON.parse(String(sent.get("choices")));
+      for (const [i, image] of made.images.entries()) {
+        await saveImage(posterKey(made.versionId, i), await readBlob(image));
+        const source: Source = { code: made.codes[i], choices: saved };
+        await saveImage(
+          sourceKey(made.versionId, i),
+          new Blob([JSON.stringify(source)], { type: "application/json" }),
+        );
+      }
+    } catch {
+      problem =
+        "This browser couldn't keep the pictures. Download them before you leave.";
+    }
+    if (made.saved === "error") {
+      problem = "Your posters are ready, but they weren't saved in My posters.";
+    }
+
+    const number = versions.length + 1;
+    setVersions([
+      {
+        id: made.versionId,
+        name: `Version ${number}`,
+        note: note ?? (number === 1 ? "First posters" : "Generated again"),
+        createdAt: new Date().toISOString(),
+        imageCount: made.images.length,
+      },
+      ...versions,
+    ]);
+    if (made.posterId) setPosterId(made.posterId);
+    pickVersion(made.versionId);
+    setShowResult(true);
+    return problem;
   }
 
   async function generate() {
@@ -99,42 +154,45 @@ export function usePosterForm() {
       }
       if (posterId) body.set("posterId", posterId);
       const made = await api<Generated>("generate", { method: "POST", body });
-      setMessage("");
-
-      try {
-        for (const [i, photo] of photos.entries()) {
-          await saveImage(photoKey(made.versionId, i), photo);
-        }
-        for (const [i, image] of made.images.entries()) {
-          if (!image) continue;
-          const blob = await (await fetch(image)).blob();
-          await saveImage(posterKey(made.versionId, i), blob);
-        }
-      } catch {
-        setMessage(
-          "This browser couldn't keep the pictures. Download them before you leave.",
-        );
-      }
-
-      const number = versions.length + 1;
-      setVersions([
-        {
-          id: made.versionId,
-          name: `Version ${number}`,
-          note: number === 1 ? "First posters" : "Generated again",
-          createdAt: new Date().toISOString(),
-          imageCount: made.images.length,
-        },
-        ...versions,
-      ]);
-      if (made.posterId) setPosterId(made.posterId);
-      if (made.saved === "error") {
-        setMessage("Your posters are ready, but they weren't saved in My posters.");
-      }
-      pickVersion(made.versionId);
-      setShowResult(true);
+      setMessage(await show(made, body));
     } catch (error) {
       setMessage(messageOf(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Changes the selected poster into a new version. Premium only. */
+  async function edit(wish: string) {
+    if (busy || !wish.trim()) return false;
+    setBusy(true);
+    setEditMessage("Changing your poster. Keep this page open.");
+    try {
+      const body = new FormData();
+      const link = await loadImage(sourceKey(versionId, picked));
+      if (!link) {
+        throw new Error(
+          "This poster can't be edited. It is an older one, or it was made in another browser.",
+        );
+      }
+      const source: Source = JSON.parse(await (await readBlob(link)).text());
+      for (let i = 0; i < source.choices.products.length; i++) {
+        const photo = await loadImage(photoKey(versionId, i));
+        if (!photo) throw new Error("The photos of this poster are gone.");
+        body.append("photo", await readBlob(photo), "photo.jpg");
+      }
+      const logo = await loadImage(logoKey(versionId));
+      if (logo) body.set("logo", await readBlob(logo), "logo.png");
+      body.set("choices", JSON.stringify(source.choices));
+      body.set("code", source.code);
+      body.set("edit", wish);
+      if (posterId) body.set("posterId", posterId);
+      const made = await api<Generated>("generate", { method: "POST", body });
+      setEditMessage(await show(made, body, `Edited: ${wish.trim()}`));
+      return true;
+    } catch (error) {
+      setEditMessage(messageOf(error));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -161,8 +219,10 @@ export function usePosterForm() {
       setPicked(0);
       setStep(steps.length - 1);
       setFurthest(steps.length - 1);
-      setShowResult(false);
+      // On mobile the edit bar is there. "Back" goes to the choices.
+      setShowResult(true);
       setMessage("");
+      setEditMessage("");
     } catch (error) {
       setMessage(messageOf(error));
     }
@@ -183,9 +243,11 @@ export function usePosterForm() {
     setShowResult,
     busy,
     message,
+    editMessage,
     missing,
     premium,
     generate,
+    edit,
     open,
   };
 }

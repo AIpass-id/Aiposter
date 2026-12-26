@@ -1,7 +1,7 @@
 import type { Poster } from "@/types";
 
 export const posterColumns =
-  "id, name, product, type, event, theme, updated_at, versions(id, number, note, image_count, created_at)";
+  "id, name, product, type, event, theme, updated_at, versions(id, number, note, image_count, created_at, edit:choices->>edit)";
 
 type Row = {
   id: string;
@@ -17,6 +17,8 @@ type Row = {
     note: string;
     image_count: number;
     created_at: string;
+    /** What the customer asked to change. */
+    edit: string | null;
   }[];
 };
 
@@ -35,7 +37,7 @@ export function toPoster(row: Row): Poster {
       .map((v) => ({
         id: v.id,
         name: `Version ${v.number}`,
-        note: v.note,
+        note: v.edit ? `Edited: ${v.edit}` : v.note,
         createdAt: v.created_at,
         imageCount: v.image_count,
       })),

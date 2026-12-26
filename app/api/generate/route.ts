@@ -1,5 +1,6 @@
-import { isClaudeReady, isPicture, makePosters } from "@/lib/ai";
+import { editPoster, isClaudeReady, isPicture, makePosters } from "@/lib/ai";
 import { readChoices } from "@/lib/choices";
+import { isPremium, readEdit } from "@/lib/edit";
 import { findMissingType } from "@/lib/products";
 import { fail, notLoggedIn, notSetUp, reply } from "@/lib/reply";
 import { getSupabase, getUser } from "@/lib/supabase/server";
@@ -12,18 +13,19 @@ const limits: Record<string, string> = {
   tries: "Too many tries today. Please try again tomorrow.",
 };
 
-/** Claude draws, looks and fixes, so this takes minutes. In seconds. */
+/** Claude needs a while to design and draw. In seconds. */
 export const maxDuration = 300;
 
 /**
- * Makes the posters and saves them in My posters. Only for logged-in users,
+ * Makes the posters, or changes one, and saves them. Only for logged-in users,
  * with a limit for free accounts, because every poster costs money.
  */
 export async function POST(request: Request) {
   // First, so strangers can't send big files.
   const supabase = await getSupabase();
   if (!supabase) return notSetUp();
-  if (!(await getUser(supabase))) return notLoggedIn();
+  const user = await getUser(supabase);
+  if (!user) return notLoggedIn();
 
   const form = await request.formData().catch(() => null);
   const photos = form?.getAll("photo") ?? [];
@@ -37,6 +39,11 @@ export async function POST(request: Request) {
   }
   const choices = readChoices(input);
   if (!choices) return fail("Some choices are missing.", 400);
+  const edit = form && readEdit(form);
+  if (edit === undefined) return fail("Write what you want to change first.", 400);
+  if (edit && !(await isPremium(supabase, user.id))) {
+    return fail("Editing is only for premium accounts.", 403);
+  }
   if (
     photos.length !== choices.products.length ||
     !photos.every((p) => p instanceof File && p.type.startsWith("image/"))
@@ -69,7 +76,7 @@ export async function POST(request: Request) {
 
   const visitor = await getVisitor();
   const allowed = await supabase.rpc("start_generation", {
-    amount: choices.count,
+    amount: edit ? 1 : choices.count,
     from_device: visitor.device,
     from_network: visitor.network,
   });
@@ -81,17 +88,28 @@ export async function POST(request: Request) {
     return fail(limits[allowed.data] ?? limits.used, 429);
   }
 
-  let images: (string | null)[];
+  let posters: { image: string; code: string }[];
   try {
-    images = await makePosters({
+    const input = {
       choices,
       photos: photos.filter((file) => file instanceof File),
       logo: choices.showLogo && logo instanceof File ? logo : null,
-    });
+    };
+    posters = edit
+      ? [await editPoster({ ...input, edit })]
+      : await makePosters(input);
   } catch (error) {
     console.error("Making posters failed:", error);
-    return fail("The posters couldn't be made. Please try again in a few minutes.", 502);
+    return fail(
+      edit
+        ? "This change couldn't be made. Try it in other words."
+        : "The posters couldn't be made. Please try again in a few minutes.",
+      502,
+    );
   }
+
+  const images = posters.map((poster) => poster.image);
+  const codes = posters.map((poster) => poster.code);
 
   // Only now the free poster is used up, so a failed try doesn't cost it.
   const finished = await supabase.rpc("finish_generation");
@@ -101,7 +119,8 @@ export async function POST(request: Request) {
 
   // Another account may own this id by now. Then it becomes a new poster.
   const saved = await supabase.rpc("save_poster", {
-    choices,
+    // The history shows what was changed.
+    choices: edit ? { ...choices, edit: edit.wish } : choices,
     image_count: images.length,
     old_poster: typeof posterId === "string" && posterId ? posterId : null,
   });
@@ -110,10 +129,11 @@ export async function POST(request: Request) {
     console.error("Saving the poster failed:", saved.error.message);
     return reply({
       images,
+      codes,
       posterId: null,
       versionId: crypto.randomUUID(),
       saved: "error",
     });
   }
-  return reply({ images, ...saved.data, saved: true });
+  return reply({ images, codes, ...saved.data, saved: true });
 }

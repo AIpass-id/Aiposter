@@ -95,6 +95,9 @@ export default function PosterForm() {
         version={form.version}
         picked={form.picked}
         busy={form.busy}
+        premium={form.premium}
+        editMessage={form.editMessage}
+        onEdit={form.edit}
         onPick={form.setPicked}
         onPickVersion={form.pickVersion}
         onAgain={form.generate}

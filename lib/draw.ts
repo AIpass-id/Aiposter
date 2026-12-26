@@ -27,7 +27,12 @@ type PlacedText = {
  * sandbox (QuickJS): no files, no network, no keys, and it is stopped when it
  * takes too long. The messages of the errors go back to Claude.
  */
-export async function runDrawing(code: string, photoCount: number) {
+export async function runDrawing(
+  code: string,
+  photoCount: number,
+  /** Better text colors, from findBetterColors. */
+  colors: Record<number, string> = {},
+) {
   // A new sandbox each time, so a crash can't reach another drawing.
   const runtime = (await newQuickJSWASMModule()).newRuntime();
   runtime.setMemoryLimit(64 * 1024 * 1024);
@@ -36,6 +41,7 @@ export async function runDrawing(code: string, photoCount: number) {
   const context = runtime.newContext();
   try {
     const result = context.evalCode(`(function () {
+const colors = ${JSON.stringify(colors)};
 ${kit}
 const drawn = (function () {
 ${code}
@@ -152,14 +158,17 @@ function lightness([r, g, b]: number[]) {
   return 0.2126 * x + 0.7152 * y + 0.0722 * z;
 }
 
-/** Finds texts that are hard to read or that touch each other. */
-export async function findTextProblems(poster: Buffer, texts: PlacedText[]) {
+/**
+ * Finds texts that are hard to read and gives them white or near-black.
+ * The keys are the places in "texts".
+ */
+export async function findBetterColors(poster: Buffer, texts: PlacedText[]) {
   const { data, info } = await sharp(poster)
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
   const scale = info.width / 1080;
-  const problems: string[] = [];
+  const colors: Record<number, string> = {};
 
   texts.slice(0, 40).forEach((text, i) => {
     const fill = /^#[0-9a-f]{6}$/i.test(text.fill)
@@ -168,6 +177,7 @@ export async function findTextProblems(poster: Buffer, texts: PlacedText[]) {
     if (fill) {
       // The background is every pixel that doesn't have the color of the text.
       const behind: number[] = [];
+      let pixels = 0;
       const [left, top, right, bottom] = [
         Math.max(0, text.x),
         Math.max(0, text.y),
@@ -176,6 +186,7 @@ export async function findTextProblems(poster: Buffer, texts: PlacedText[]) {
       ].map((v) => Math.floor(v * scale));
       for (let y = top; y < bottom; y += 2) {
         for (let x = left; x < right; x += 2) {
+          pixels++;
           const at = (y * info.width + x) * 3;
           const pixel = [data[at], data[at + 1], data[at + 2]];
           const distance = Math.hypot(...pixel.map((v, n) => v - fill[n]));
@@ -183,29 +194,18 @@ export async function findTextProblems(poster: Buffer, texts: PlacedText[]) {
         }
       }
       behind.sort((a, b) => a - b);
-      const back = behind[behind.length >> 1] ?? lightness(fill);
+      // With hardly any other pixels, the background has the same color.
+      const back =
+        behind.length > pixels / 10
+          ? behind[behind.length >> 1]
+          : lightness(fill);
       const front = lightness(fill);
       const contrast =
         (Math.max(back, front) + 0.05) / (Math.min(back, front) + 0.05);
       if (contrast < (text.size < 60 ? 4 : 3)) {
-        problems.push(
-          `"${text.value}" is hard to read: contrast ${contrast.toFixed(1)}. Use a much lighter or darker color.`,
-        );
+        colors[i] = back > 0.18 ? "#1a1410" : "#ffffff";
       }
-    }
-    for (const other of texts.slice(i + 1, 40)) {
-      if (
-        text.x < other.x + other.w &&
-        other.x < text.x + text.w &&
-        text.y < other.y + other.h &&
-        other.y < text.y + text.h
-      ) {
-        problems.push(`"${text.value}" and "${other.value}" overlap.`);
-      }
-    }
-    if (text.x < 60 || text.x + text.w > 1020) {
-      problems.push(`"${text.value}" is too close to the side.`);
     }
   });
-  return problems;
+  return colors;
 }

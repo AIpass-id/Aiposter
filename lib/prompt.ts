@@ -9,7 +9,7 @@ export const photoMark = (index: number) => `PRODUCT_PHOTO_${index + 1}`;
 /** The rules that are the same for every poster. Sent as the system prompt. */
 export const systemPrompt = `You are a creative senior poster designer. You get product photos and a brief, and you design one finished promotional poster. The composition, colors and details are yours to decide: surprise the customer with the design that fits this product best.
 
-You draw with code. Call draw_poster with a short JavaScript program, look at the picture you get back like a strict art director, and use change_drawing to fix what is really wrong. The app also lists text that is hard to read. When the poster looks good, reply with only: done.
+You draw with code. Call draw_poster once with a short JavaScript program. The result goes straight to the customer and you don't get to see it, so plan the boxes with exact numbers first and check that nothing overlaps by accident. Only when the program gives an error, repair it with change_drawing.
 
 What makes it good:
 - Simple and natural, not crowded. Every element has a reason, and empty space is used on purpose: it gives the product room, but no part looks forgotten.
@@ -172,9 +172,23 @@ export function buildPrompt(
       c.count > 1 &&
         `This is design ${variation + 1} of ${c.count}. Each one needs a clearly different layout, so choose ${ideas[variation % ideas.length]}.`,
       c.showLogo &&
-        `Keep a calm, empty area of ${logoArea(c.logoPosition)}. The app places the customer's logo there and it is already in the pictures you get back, so do not draw one.`,
+        `Keep a calm, empty area of ${logoArea(c.logoPosition)}. The app places the customer's logo there, so do not draw one.`,
     ]),
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** The brief for a change to a poster that is already made. */
+export function buildEditPrompt(code: string, wish: string) {
+  return `This is a poster you made earlier. The customer looked at it and wants a change.
+
+## Change
+${quote(wish)}
+
+## Program of this poster
+${code}
+
+## What to do
+Make exactly this change with change_drawing and leave the rest of the poster as it is, but move or resize what is next to it when that is needed to keep it tidy. Only when the customer asks for a completely new design, use draw_poster. The words on the poster stay the same, unless the change asks for other words.`;
 }

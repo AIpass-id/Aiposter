@@ -1,9 +1,12 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages";
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import sharp from "sharp";
-import { findTextProblems, renderPoster, runDrawing } from "@/lib/draw";
+import { findBetterColors, renderPoster, runDrawing } from "@/lib/draw";
+import type { Edit } from "@/lib/edit";
 import {
+  buildEditPrompt,
   buildPrompt,
   logoSize,
   logoSpot,
@@ -13,8 +16,8 @@ import {
 import type { SavedChoices } from "@/types";
 
 const model = "claude-opus-5-6";
-/** Drawing once and fixing twice. Higher is nicer, slower and costs more. */
-const maxDrawings = 3;
+/** One is enough when the drawing works. The others are to repair a program that didn't run. */
+const maxRequests = 3;
 /** Claude stops here, so there is time left to finish (see maxDuration). */
 const maxTime = 230_000;
 /** Vercel limits an answer to 4.5 MB: this leaves room for four posters. */
@@ -52,54 +55,123 @@ export async function isClaudeReady() {
 const toDataUrl = (picture: Buffer, type: string) =>
   `data:image/${type};base64,${picture.toString("base64")}`;
 
-/**
- * Makes the posters as data URLs. Claude writes a program that draws the
- * poster, sees the result, and fixes what is wrong. When some posters fail,
- * the others are still returned.
- */
-export async function makePosters(input: {
+type Pictures = {
   choices: SavedChoices;
   /** In the same order as choices.products. */
   photos: File[];
   logo: File | null;
-}) {
+};
+
+/** The poster as a data URL, and the program that drew it. */
+type Made = { image: string; code: string };
+
+const pictureBlock = (picture: Buffer) => ({
+  type: "image" as const,
+  source: {
+    type: "base64" as const,
+    media_type: "image/jpeg" as const,
+    data: picture.toString("base64"),
+  },
+});
+
+async function readPictures({ choices, photos, logo }: Pictures) {
+  const size = photos.length > 1 ? 1200 : 1600;
+  return {
+    photos: await Promise.all(
+      photos.map(async (photo) =>
+        sharp(await photo.arrayBuffer())
+          .rotate()
+          .resize(size, size, { fit: "inside", withoutEnlargement: true })
+          .flatten({ background: "#fff" })
+          .jpeg({ quality: 90 })
+          .toBuffer({ resolveWithObject: true }),
+      ),
+    ),
+    logo: logo ? await logoCode(logo, choices) : "",
+  };
+}
+
+/**
+ * Makes the posters. Claude writes a program that draws the
+ * poster, once, and doesn't look at the result. When some posters fail, the
+ * others are still returned.
+ */
+export async function makePosters(input: Pictures) {
   const { choices } = input;
-  const size = input.photos.length > 1 ? 1200 : 1600;
-  const photos = await Promise.all(
-    input.photos.map(async (photo) =>
-      sharp(await photo.arrayBuffer())
-        .rotate()
-        .resize(size, size, { fit: "inside", withoutEnlargement: true })
-        .flatten({ background: "#fff" })
-        .jpeg({ quality: 90 })
-        .toBuffer({ resolveWithObject: true }),
+  const { photos, logo } = await readPictures(input);
+  // Claude looks at small copies: they cost fewer tokens. The poster gets the real ones.
+  const small = await Promise.all(
+    photos.map((photo) =>
+      sharp(photo.data)
+        .resize(900, 900, { fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 85 })
+        .toBuffer(),
     ),
   );
-  const logo = input.logo && (await logoCode(input.logo, choices));
 
   const signal = AbortSignal.timeout(maxTime);
   const results = await Promise.allSettled(
     Array.from({ length: choices.count }, (_, variation) =>
       makePoster({
-        prompt: buildPrompt(
-          { ...choices, showLogo: logo !== null },
-          photos.map((photo) => photo.info),
-          variation,
-        ),
-        photos: photos.map((photo) => photo.data),
-        logo: logo ?? "",
+        content: [
+          ...small.flatMap((photo, i) => [
+            { type: "text" as const, text: `${photoMark(i)}:` },
+            pictureBlock(photo),
+          ]),
+          {
+            type: "text",
+            text: buildPrompt(
+              { ...choices, showLogo: logo !== "" },
+              photos.map((photo) => photo.info),
+              variation,
+            ),
+          },
+        ],
+        photos: photos.map((photo) => toDataUrl(photo.data, "jpeg")),
+        logo,
         signal,
       }),
     ),
   );
 
-  const images: string[] = [];
+  const posters: Made[] = [];
   for (const result of results) {
-    if (result.status === "fulfilled") images.push(result.value);
+    if (result.status === "fulfilled") posters.push(result.value);
     else console.error("One poster failed:", result.reason);
   }
-  if (images.length === 0) throw new Error("No poster could be made.");
-  return images;
+  if (posters.length === 0) throw new Error("No poster could be made.");
+  return posters;
+}
+
+/** Changes one poster: Claude sees it and repairs parts of its program. */
+export async function editPoster(input: Pictures & { edit: Edit }) {
+  const { code, wish } = input.edit;
+  const { photos, logo } = await readPictures(input);
+  const links = photos.map((photo) => toDataUrl(photo.data, "jpeg"));
+  // The program comes from the browser, so it runs in the sandbox like any other.
+  const now = await drawPoster(code, links, logo);
+  const small = await sharp(now).resize(720).jpeg({ quality: 85 }).toBuffer();
+  return makePoster({
+    content: [
+      pictureBlock(small),
+      { type: "text", text: buildEditPrompt(code, wish) },
+    ],
+    photos: links,
+    logo,
+    code,
+    signal: AbortSignal.timeout(maxTime),
+  });
+}
+
+/** Runs the program and makes sure that all text can be read. */
+async function drawPoster(code: string, photos: string[], logo: string) {
+  const options = { photos, logo, width: 1080 };
+  const drawn = await runDrawing(code, photos.length);
+  const picture = await renderPoster(drawn.svg, options);
+  const colors = await findBetterColors(picture, drawn.texts);
+  if (Object.keys(colors).length === 0) return picture;
+  const better = await runDrawing(code, photos.length, colors);
+  return renderPoster(better.svg, options);
 }
 
 async function logoCode(file: File, choices: SavedChoices) {
@@ -113,64 +185,28 @@ async function logoCode(file: File, choices: SavedChoices) {
 }
 
 async function makePoster(input: {
-  prompt: string;
-  photos: Buffer[];
+  content: BetaContentBlockParam[];
+  photos: string[];
   logo: string;
+  /** The program to change, for an edit. */
+  code?: string;
   signal: AbortSignal;
-}) {
-  const photos = input.photos.map((photo) => toDataUrl(photo, "jpeg"));
-  // Claude looks at small copies: they cost fewer tokens. The poster gets the real ones.
-  const small = await Promise.all(
-    input.photos.map((photo) =>
-      sharp(photo)
-        .resize(900, 900, { fit: "inside", withoutEnlargement: true })
-        .jpeg({ quality: 85 })
-        .toBuffer(),
-    ),
-  );
-  let code = "";
-  let drawings = 0;
-  /** The newest drawing that worked. */
-  let svg: string | null = null;
+}): Promise<Made> {
+  let code = input.code ?? "";
+  let poster: Buffer | null = null;
 
   async function draw(next: string) {
-    if (drawings >= maxDrawings) return "No drawings left. Reply with: done.";
     // Keep it when it fails too, so Claude can repair it with a small change.
     code = next;
-    const { svg: drawn, texts } = await runDrawing(next, photos.length);
-    const picture = await renderPoster(drawn, {
-      photos,
-      logo: input.logo,
-      width: 720,
-    });
-    const problems = await findTextProblems(picture, texts);
-    const preview = await sharp(picture).jpeg({ quality: 85 }).toBuffer();
-    svg = drawn;
-    drawings++;
-    return [
-      {
-        type: "image" as const,
-        source: {
-          type: "base64" as const,
-          media_type: "image/jpeg" as const,
-          data: preview.toString("base64"),
-        },
-      },
-      {
-        type: "text" as const,
-        text: [
-          `This is the poster now. Drawings left: ${maxDrawings - drawings}.`,
-          ...problems,
-        ].join("\n"),
-      },
-    ];
+    poster = await drawPoster(next, input.photos, input.logo);
+    return "The poster is ready.";
   }
 
   const tools = [
     betaTool({
       name: "draw_poster",
       description:
-        "Runs a JavaScript program that returns the poster made with the kit, and shows the result as a picture. Use it for the first drawing.",
+        "Runs a JavaScript program that returns the poster made with the kit.",
       inputSchema: {
         type: "object",
         properties: {
@@ -185,7 +221,7 @@ async function makePoster(input: {
     betaTool({
       name: "change_drawing",
       description:
-        "Replaces parts of the last program, runs it again and shows the new picture. Put all the fixes in one call.",
+        "Changes parts of the last program and runs it again. For an edit, or to repair a program that didn't run.",
       inputSchema: {
         type: "object",
         properties: {
@@ -225,63 +261,39 @@ async function makePoster(input: {
     }),
   ];
 
-  try {
-    const runner = new Anthropic().beta.messages.toolRunner(
-      {
-        model,
-        max_tokens: 32000,
-        output_config: { effort: "medium" },
-        // When Claude's safety check declines by mistake, another model tries.
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        thread: false,
-        // The photo and the program are sent again each turn: this makes it cheap.
-        cache_control: { type: "ephemeral" },
-        system: systemPrompt,
-        tools,
-        messages: [
-          {
-            role: "user",
-            content: [
-              ...small.flatMap((photo, i) => [
-                { type: "text" as const, text: `${photoMark(i)}:` },
-                {
-                  type: "image" as const,
-                  source: {
-                    type: "base64" as const,
-                    media_type: "image/jpeg" as const,
-                    data: photo.toString("base64"),
-                  },
-                },
-              ]),
-              { type: "text", text: input.prompt },
-            ],
-          },
-        ],
-        // Room for two programs that didn't run.
-        max_iterations: maxDrawings + 2,
-        stream: true,
-      },
-      { signal: input.signal },
+  const runner = new Anthropic().beta.messages.toolRunner(
+    {
+      model,
+      max_tokens: 32000,
+      output_config: { effort: "medium" },
+      // When Claude's safety check declines by mistake, another model tries.
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      thread: false,
+      system: systemPrompt,
+      tools,
+      messages: [
+        {
+          role: "user",
+          content: input.content,
+        },
+      ],
+      max_iterations: maxRequests,
+      stream: true,
+    },
+    { signal: input.signal },
+  );
+  for await (const turn of runner) {
+    const { model: used, stop_reason, usage } = await turn.finalMessage();
+    console.info(
+      `Claude (${used}): ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
     );
-    for await (const turn of runner) {
-      const { model: used, stop_reason, usage } = await turn.finalMessage();
-      console.info(
-        `Claude (${used}): ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
-      );
-      // Draws now. After the last drawing nothing is left to ask Claude.
-      await runner.generateToolResponse();
-      if (drawings >= maxDrawings) break;
-    }
-  } catch (error) {
-    // Out of time or no connection: a drawing that worked is still good.
-    if (!svg) throw error;
-    console.warn("Claude stopped early, using the last drawing:", error);
+    // Draws now. When that worked, nothing is left to ask Claude.
+    await runner.generateToolResponse();
+    if (poster) break;
   }
-  if (!svg) throw new Error("Claude didn't finish a drawing.");
-
-  const poster = await renderPoster(svg, { photos, logo: input.logo, width: 1080 });
-  return toDataUrl(await toJpeg(poster), "jpeg");
+  if (!poster) throw new Error("Claude didn't finish a drawing.");
+  return { image: toDataUrl(await toJpeg(poster), "jpeg"), code };
 }
 
 async function toJpeg(poster: Buffer) {

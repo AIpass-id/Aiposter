@@ -62,6 +62,7 @@ function measure(value, size, font = "Roboto", weight = 700, spacing = 0) {
 }
 function text(value, o) {
   const { x, y, w, h, font = "Roboto", weight = 700, fill = "#000000", align = "center", caps = false, italic = false, spacing = 0, size = 400, leading = 1.12, lines = 9, outline, outlineWidth = 10, lift = 0, rotate = 0 } = o;
+  const color = (!rotate && colors[written.length]) || fill;
   const words = (caps ? String(value).toUpperCase() : String(value)).trim().split(/\s+/);
   if (![x, y, w, h].every(Number.isFinite)) throw new Error("text() needs x, y, w and h: " + value);
   const wide = (t, s) => measure(t, s, font, weight, spacing * s);
@@ -92,7 +93,7 @@ function text(value, o) {
   const svg = '<g font-family="' + (font[0] === "P" ? "Playfair Display" : "Roboto") + '" font-weight="' + weight + '" font-size="' + s + '" text-anchor="' + { left: "start", center: "middle", right: "end" }[align] + '"' + (italic ? ' font-style="italic"' : "") + (spacing ? ' letter-spacing="' + n1(spacing * s) + '"' : "") + (rotate ? ' transform="rotate(' + rotate + " " + (x + w / 2) + " " + (y + h / 2) + ')"' : "") + ">" +
     rows.map((r, i) => {
       const row = 'x="' + n1(tx) + '" y="' + n1(top + (i * leading + 0.72) * s) + '"', t = r.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</text>";
-      return (outline ? "<text " + row + ' fill="none" stroke="' + outline + '" stroke-width="' + outlineWidth * 2 + '" stroke-linejoin="round">' + t : "") + "<text " + row + ' fill="' + paint(fill) + '">' + t;
+      return (outline ? "<text " + row + ' fill="none" stroke="' + outline + '" stroke-width="' + outlineWidth * 2 + '" stroke-linejoin="round">' + t : "") + "<text " + row + ' fill="' + paint(color) + '">' + t;
     }).join("") + "</g>";
   return lift ? lifted(svg, lift) : svg;
 }

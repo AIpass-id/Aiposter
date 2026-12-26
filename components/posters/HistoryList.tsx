@@ -44,7 +44,7 @@ export default function HistoryList({
                   >
                     {version.name}
                   </span>
-                  {version.note}
+                  <span className="block truncate">{version.note}</span>
                 </span>
                 <span className="shrink-0 text-xs text-soft">
                   {formatTime(version.createdAt, true)}

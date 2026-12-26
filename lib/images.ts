@@ -25,6 +25,11 @@ export const posterKey = (versionId: string, index: number) =>
 export const photoKey = (versionId: string, index: number) =>
   index === 0 ? `${versionId}/photo` : `${versionId}/photo/${index}`;
 
+export const logoKey = (versionId: string) => `${versionId}/logo`;
+/** The program and choices of a poster, as JSON. An edit needs them. */
+export const sourceKey = (versionId: string, index: number) =>
+  `${versionId}/${index}/source`;
+
 export async function saveImage(key: string, blob: Blob) {
   // Show it now, also when the browser can't store it.
   links.set(key, Promise.resolve(URL.createObjectURL(blob)));
