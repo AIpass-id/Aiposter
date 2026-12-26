@@ -9,7 +9,7 @@ import sharp from "sharp";
 import { cutOut } from "@/lib/cutout";
 import { findBetterColors, renderPoster, runDrawing } from "@/lib/draw";
 import { findSize, type PosterSize } from "@/data/sizes";
-import { findOverlaps } from "@/lib/overlap";
+import { findEmpty, findOverlaps } from "@/lib/overlap";
 import type { Edit } from "@/lib/edit";
 import {
   buildEditPrompt,
@@ -76,8 +76,10 @@ type Art = {
   logo: string;
   logoPosition: SavedChoices["logoPosition"];
   size: PosterSize;
+  /** Claude made the layout now, so it may be told to use the empty parts. */
+  isNew: boolean;
 };
-/** "problems" are the texts that overlap something. */
+/** "problems" are the mistakes that lib/overlap.ts measured. */
 type Picture = { poster: Buffer; svg: string; problems: string[] };
 type Drawing = Picture & { code: string };
 /** The poster as a data URL, and the program that drew it. */
@@ -158,6 +160,7 @@ export async function makePosters(input: Pictures) {
     logo,
     logoPosition: choices.logoPosition,
     size: findSize(choices),
+    isNew: true,
   };
   const results = await Promise.allSettled(
     Array.from({ length: choices.count }, async (_, variation) => {
@@ -205,6 +208,8 @@ export async function editPoster(input: Pictures & { edit: Edit }) {
     logo,
     logoPosition: input.choices.logoPosition,
     size: findSize(input.choices),
+    // Someone who wants one change doesn't want another layout.
+    isNew: false,
   };
   // The program comes from the browser, so it runs in the sandbox like any other.
   const now = await drawPoster(code, art);
@@ -228,7 +233,10 @@ async function drawPoster(code: string, art: Art): Promise<Picture> {
   const logoBox = art.logo
     ? { ...logoSpot(art.logoPosition, art.size), w: logoSize, h: logoSize }
     : null;
-  const problems = findOverlaps(drawn.svg, drawn.placed, art.size, logoBox);
+  const problems = [
+    ...findOverlaps(drawn.svg, drawn.placed, art.size, logoBox),
+    ...(art.isNew ? findEmpty(drawn.svg, drawn.placed, art.size, logoBox) : []),
+  ];
   const colors = await findBetterColors(poster, drawn.texts);
   if (Object.keys(colors).length === 0) return { poster, svg: drawn.svg, problems };
   const better = await runDrawing(code, art.photos.length, art.size, colors);

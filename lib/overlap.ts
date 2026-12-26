@@ -87,6 +87,42 @@ function readOrder(svg: string) {
 /** Lines of text that are measured, and mistakes that Claude hears about. */
 const [maxRows, maxProblems] = [150, 20];
 
+/** Closer than this looks like a mistake. */
+const minGap = 14;
+/** How much of the safe height may be without content. */
+const [maxEnd, maxMiddle] = [0.12, 0.28];
+
+/**
+ * Large empty parts above, between or below everything on the poster. Not when
+ * Claude moved a part itself: then it isn't known where that is.
+ */
+export function findEmpty(svg: string, placed: Placed[], { safe }: PosterSize, logo: Box | null) {
+  const marks = readOrder(svg);
+  if (marks.length === 0 || marks.length !== svg.split('data-mark="').length - 1) return [];
+  const spans = marks
+    .slice(0, 100)
+    .flatMap((mark) => placed[mark] ?? [])
+    .flatMap((part) => ("rows" in part ? part.rows.slice(0, 20) : [part]))
+    .concat(logo ?? [])
+    .map(({ y, h }) => [Math.max(y, safe.top), Math.min(y + h, safe.bottom)])
+    .filter(([top, bottom]) => bottom > top)
+    .sort((a, b) => a[0] - b[0]);
+
+  const height = safe.bottom - safe.top;
+  const problems: string[] = [];
+  let end = safe.top;
+  for (const [top, bottom] of [...spans, [safe.bottom, safe.bottom]]) {
+    const isEnd = end === safe.top || top === safe.bottom;
+    if (top - end > height * (isEnd ? maxEnd : maxMiddle)) {
+      problems.push(
+        `There is no text or photo from y ${Math.round(end)} to ${Math.round(top)}. Make the product or the texts larger, or spread them, so the whole safe area is used.`,
+      );
+    }
+    end = Math.max(end, bottom);
+  }
+  return problems;
+}
+
 /** Texts that are covered, half on something, or outside the safe area. */
 export function findOverlaps(
   svg: string,
@@ -133,7 +169,19 @@ export function findOverlaps(
         }
         return;
       }
-      if (otherAt <= base || share(points, other, other.tail) <= 0.03) return;
+      if (otherAt <= base) return;
+      if (share(points, other, other.tail) <= 0.03) {
+        const gap = Math.max(
+          other.x - right,
+          left - other.x - other.w,
+          other.y - bottom,
+          top - other.y - other.h,
+        );
+        if (gap < minGap && !other.rotate && !other.round) {
+          problems.push(`${name} almost touches the ${other.kind} (${range(other)}). Leave 30 or more between them.`);
+        }
+        return;
+      }
       const where = `the ${other.kind} (${range(other)})`;
       if (share(points, other) < 0.95) {
         problems.push(`${name} is only partly on ${where}. Put it completely on it or completely beside it.`);
