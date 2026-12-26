@@ -7,6 +7,7 @@ import {
   shouldInterruptAfterDeadline,
 } from "quickjs-emscripten";
 import sharp from "sharp";
+import type { PosterSize } from "@/data/sizes";
 import { kit } from "@/lib/kit";
 import { photoMark } from "@/lib/prompt";
 
@@ -33,6 +34,7 @@ const maxDrawingTime = 6000;
 export async function runDrawing(
   code: string,
   photoCount: number,
+  size: PosterSize,
   /** Better text colors, from findBetterColors. */
   colors: Record<number, string> = {},
 ) {
@@ -44,7 +46,7 @@ export async function runDrawing(
   const context = runtime.newContext();
   try {
     const result = context.evalCode(`(function () {
-const colors = ${JSON.stringify(colors)};
+const colors = ${JSON.stringify(colors)}, W = ${size.width}, H = ${size.height};
 ${kit}
 const result = (function () {
 ${code}
@@ -67,7 +69,7 @@ return JSON.stringify({
       svg: string;
       texts: PlacedText[];
     };
-    return { svg: checkSvg(tidySvg(svg), photoCount), texts };
+    return { svg: checkSvg(tidySvg(svg), photoCount, size), texts };
   } finally {
     try {
       context.dispose();
@@ -87,7 +89,7 @@ function tidySvg(svg: string) {
 }
 
 /** The renderer can open files on the server, so only our own links may stay. */
-function checkSvg(svg: string, photoCount: number) {
+function checkSvg(svg: string, photoCount: number, size: PosterSize) {
   if (svg.length > 3_000_000) {
     throw new Error("The SVG is larger than 3 MB. Use fewer shapes.");
   }
@@ -95,8 +97,9 @@ function checkSvg(svg: string, photoCount: number) {
   if (!root || !svg.endsWith("</svg>")) {
     throw new Error("Return one complete <svg> element.");
   }
-  if (!/viewBox\s*=\s*["']0 0 1080 1920["']/.test(root)) {
-    throw new Error('The root needs viewBox="0 0 1080 1920".');
+  const box = `0 0 ${size.width} ${size.height}`;
+  if (root.match(/viewBox\s*=\s*["']([^"']*)["']/)?.[1] !== box) {
+    throw new Error(`The root needs viewBox="${box}".`);
   }
   if (/<!(?!--)|<\?/.test(svg)) {
     throw new Error("Don't use DOCTYPE, CDATA or processing instructions.");
@@ -144,7 +147,7 @@ function getFonts() {
 /** Turns the SVG into a PNG. "logo" is SVG code that goes on top. */
 export async function renderPoster(
   svg: string,
-  { photos, logo, width }: { photos: string[]; logo: string; width: number },
+  { photos, logo, size }: { photos: string[]; logo: string; size: PosterSize },
 ) {
   const end = svg.lastIndexOf("</svg>");
   const complete = (svg.slice(0, end) + logo + "</svg>").replace(
@@ -152,7 +155,7 @@ export async function renderPoster(
     (_, _quote, number) => `href="${photos[number - 1]}"`,
   );
   const picture = await renderAsync(complete, {
-    fitTo: { mode: "width", value: width },
+    fitTo: { mode: "width", value: size.width },
     font: {
       loadSystemFonts: false,
       fontFiles: getFonts(),
@@ -179,7 +182,6 @@ export async function findBetterColors(poster: Buffer, texts: PlacedText[]) {
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
-  const scale = info.width / 1080;
   const colors: Record<number, string> = {};
 
   texts.slice(0, 40).forEach((text, i) => {
@@ -193,9 +195,9 @@ export async function findBetterColors(poster: Buffer, texts: PlacedText[]) {
       const [left, top, right, bottom] = [
         Math.max(0, text.x),
         Math.max(0, text.y),
-        Math.min(1079, text.x + text.w),
-        Math.min(1919, text.y + text.h),
-      ].map((v) => Math.floor(v * scale));
+        Math.min(info.width - 1, text.x + text.w),
+        Math.min(info.height - 1, text.y + text.h),
+      ].map((v) => Math.floor(v));
       for (let y = top; y < bottom; y += 2) {
         for (let x = left; x < right; x += 2) {
           pixels++;

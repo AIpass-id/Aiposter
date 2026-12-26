@@ -4,6 +4,7 @@ import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/mes
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import sharp from "sharp";
 import { findBetterColors, renderPoster, runDrawing } from "@/lib/draw";
+import { findSize, type PosterSize } from "@/data/sizes";
 import type { Edit } from "@/lib/edit";
 import {
   buildCheckPrompt,
@@ -66,6 +67,8 @@ type Pictures = {
   logo: File | null;
 };
 
+/** What a program needs to become a poster. */
+type Art = { photos: string[]; logo: string; size: PosterSize };
 type Drawing = { poster: Buffer; code: string };
 /** The poster as a data URL, and the program that drew it. */
 type Made = { image: string; code: string };
@@ -77,7 +80,10 @@ const finish = async ({ poster, code }: Drawing): Promise<Made> => ({
 
 /** What Claude looks at: large enough to read, and cheaper. */
 const smallCopy = (poster: Buffer) =>
-  sharp(poster).resize(720).jpeg({ quality: 85 }).toBuffer();
+  sharp(poster)
+    .resize(1280, 1280, { fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 85 })
+    .toBuffer();
 
 const pictureBlock = (picture: Buffer) => ({
   type: "image" as const,
@@ -125,7 +131,11 @@ export async function makePosters(input: Pictures) {
   );
 
   const signal = AbortSignal.timeout(maxTime);
-  const real = photos.map((photo) => toDataUrl(photo.data, "jpeg"));
+  const art: Art = {
+    photos: photos.map((photo) => toDataUrl(photo.data, "jpeg")),
+    logo,
+    size: findSize(choices.size),
+  };
   const results = await Promise.allSettled(
     Array.from({ length: choices.count }, async (_, variation) => {
       const brief = buildPrompt(
@@ -141,13 +151,12 @@ export async function makePosters(input: Pictures) {
           ]),
           { type: "text", text: brief },
         ],
-        photos: real,
-        logo,
+        art,
         requests: drawRequests,
         signal,
       });
       if (!first) throw new Error("Claude didn't finish a drawing.");
-      return finish(await checkPoster(first, { brief, photos: real, logo, signal }));
+      return finish(await checkPoster(first, { brief, art, signal }));
     }),
   );
 
@@ -163,7 +172,7 @@ export async function makePosters(input: Pictures) {
 /** Each time a new Claude, which didn't make the version it looks at. */
 async function checkPoster(
   drawing: Drawing,
-  input: { brief: string; photos: string[]; logo: string; signal: AbortSignal },
+  input: { brief: string; art: Art; signal: AbortSignal },
 ) {
   let best = drawing;
   for (let i = 0; i < checks; i++) {
@@ -173,8 +182,7 @@ async function checkPoster(
           pictureBlock(await smallCopy(best.poster)),
           { type: "text", text: buildCheckPrompt(input.brief, best.code) },
         ],
-        photos: input.photos,
-        logo: input.logo,
+        art: input.art,
         code: best.code,
         requests: checkRequests,
         signal: input.signal,
@@ -196,16 +204,19 @@ async function checkPoster(
 export async function editPoster(input: Pictures & { edit: Edit }) {
   const { code, wish } = input.edit;
   const { photos, logo } = await readPictures(input);
-  const links = photos.map((photo) => toDataUrl(photo.data, "jpeg"));
+  const art: Art = {
+    photos: photos.map((photo) => toDataUrl(photo.data, "jpeg")),
+    logo,
+    size: findSize(input.choices.size),
+  };
   // The program comes from the browser, so it runs in the sandbox like any other.
-  const now = await drawPoster(code, links, logo);
+  const now = await drawPoster(code, art);
   const edited = await askClaude({
     content: [
       pictureBlock(await smallCopy(now)),
-      { type: "text", text: buildEditPrompt(code, wish) },
+      { type: "text", text: buildEditPrompt(code, wish, art.size) },
     ],
-    photos: links,
-    logo,
+    art,
     code,
     requests: drawRequests,
     signal: AbortSignal.timeout(maxTime),
@@ -215,14 +226,13 @@ export async function editPoster(input: Pictures & { edit: Edit }) {
 }
 
 /** Runs the program and makes sure that all text can be read. */
-async function drawPoster(code: string, photos: string[], logo: string) {
-  const options = { photos, logo, width: 1080 };
-  const drawn = await runDrawing(code, photos.length);
-  const picture = await renderPoster(drawn.svg, options);
+async function drawPoster(code: string, art: Art) {
+  const drawn = await runDrawing(code, art.photos.length, art.size);
+  const picture = await renderPoster(drawn.svg, art);
   const colors = await findBetterColors(picture, drawn.texts);
   if (Object.keys(colors).length === 0) return picture;
-  const better = await runDrawing(code, photos.length, colors);
-  return renderPoster(better.svg, options);
+  const better = await runDrawing(code, art.photos.length, art.size, colors);
+  return renderPoster(better.svg, art);
 }
 
 async function logoCode(file: File, choices: SavedChoices) {
@@ -230,7 +240,10 @@ async function logoCode(file: File, choices: SavedChoices) {
     .resize(600, 600, { fit: "inside", withoutEnlargement: true })
     .png()
     .toBuffer();
-  const { x, y } = logoSpot(choices.logoPosition);
+  const { x, y } = logoSpot(
+    choices.logoPosition,
+    findSize(choices.size),
+  );
   const side = choices.logoPosition.endsWith("left") ? "xMin" : "xMax";
   return `<image href="${toDataUrl(png, "png")}" x="${x}" y="${y}" width="${logoSize}" height="${logoSize}" preserveAspectRatio="${side}YMid meet" opacity="${choices.logoOpacity / 100}"/>`;
 }
@@ -238,8 +251,7 @@ async function logoCode(file: File, choices: SavedChoices) {
 /** One chat with Claude, until a drawing works. null when it drew nothing. */
 async function askClaude(input: {
   content: BetaContentBlockParam[];
-  photos: string[];
-  logo: string;
+  art: Art;
   /** The program to change, for a check or an edit. */
   code?: string;
   /** The most requests of this chat. */
@@ -254,7 +266,7 @@ async function askClaude(input: {
     // Keep it when it fails too, so Claude can repair it with a small change.
     code = next;
     try {
-      const poster = await drawPoster(next, input.photos, input.logo);
+      const poster = await drawPoster(next, input.art);
       done.push({ poster, code: next });
     } catch (error) {
       // Claude gets this too, and repairs it: that costs another request.

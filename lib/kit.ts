@@ -3,6 +3,7 @@
  * fits, photo frames, ribbons, pine branches, lights and so on. They run in the
  * sandbox of lib/draw.ts before Claude's program, so this is JavaScript as
  * text. lib/prompt.ts explains them to Claude: change both together.
+ * W and H are the size of the poster: lib/draw.ts sets them.
  * Small mistakes are solved here, because an error costs another request.
  */
 export const kit = String.raw`
@@ -75,7 +76,7 @@ function measure(value, size, font = "Roboto", weight = 700, spacing = 0) {
   return (sum * size) / 100 + String(value).length * spacing;
 }
 function text(value, o) {
-  const { x = 80, y, w = 1000 - x, h = 160, font = "Roboto", fill = "#000000", align = "center", caps = false, italic = false, spacing = 0, size = 400, leading = 1.12, lines = 9, outline, outlineWidth = 10, lift = 0, rotate = 0 } = o ?? {};
+  const { x = 80, y, w = W - 80 - x, h = 160, font = "Roboto", fill = "#000000", align = "center", caps = false, italic = false, spacing = 0, size = 400, leading = 1.12, lines = 9, outline, outlineWidth = 10, lift = 0, rotate = 0 } = o ?? {};
   const weight = heavy(font, o?.weight ?? 700);
   const color = (!rotate && colors[written.length]) || fill;
   const words = (caps ? String(value).toUpperCase() : String(value)).trim().split(/\s+/);
@@ -116,13 +117,13 @@ function text(value, o) {
 
 // Backgrounds
 function background(center, edge, { texture = "paper", y = 0.5 } = {}) {
-  const all = 'width="1080" height="1920"';
+  const all = 'width="' + W + '" height="' + H + '"';
   const fill = def("b" + center + edge + y, (id) => '<radialGradient id="' + id + '" cx=".5" cy="' + y + '" r=".78">' + stops([[0, center], [0.55, mix(center, edge, 0.35)], [1, edge]]) + "</radialGradient>");
   let svg = "<rect " + all + ' fill="' + fill + '"/>';
   if (texture === "paper") svg += "<rect " + all + ' filter="' + def("stain" + edge, (id) => noise(id, ".004 .006", 4, shade(edge, -0.25), 1.5, -0.66)) + '" opacity=".7"/>';
-  if (texture === "wood") svg += times(9, (i) => {
+  if (texture === "wood") svg += times(Math.ceil(W / 120), (i) => {
     const x = i * 120, c = rnd(-0.12, 0.12);
-    return '<rect x="' + x + '" width="120" height="1920" fill="' + (c < 0 ? "#000" : "#fff") + '" opacity="' + Math.abs(c) + '"/><path d="M' + x + ' 0V1920" stroke="' + shade(edge, -0.6) + '" stroke-width="5"/>';
+    return '<rect x="' + x + '" width="120" height="' + H + '" fill="' + (c < 0 ? "#000" : "#fff") + '" opacity="' + Math.abs(c) + '"/><path d="M' + x + ' 0V' + H + '" stroke="' + shade(edge, -0.6) + '" stroke-width="5"/>';
   }) + "<rect " + all + ' filter="' + def("wood" + edge, (id) => noise(id, ".05 .0025", 4, shade(edge, -0.55), 1.9, -0.75)) + '" opacity=".8"/>';
   return svg;
 }
@@ -130,32 +131,32 @@ function noise(id, frequency, octaves, color, gain, offset) {
   const c = rgb(color).map((v) => n1(v / 25.5) / 10);
   return '<filter id="' + id + '" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="' + frequency + '" numOctaves="' + octaves + '" seed="8"/><feColorMatrix values="0 0 0 0 ' + c[0] + " 0 0 0 0 " + c[1] + " 0 0 0 0 " + c[2] + " 0 0 0 " + gain + " " + offset + '"/></filter>';
 }
-const grain = (opacity = 0.35, color = "#4a3018") => '<rect width="1080" height="1920" filter="' + def("grain" + color, (id) => noise(id, ".75", 3, color, 0.9, -0.36)) + '" opacity="' + opacity + '"/>';
-function rays(x, y, color, { count = 24, length = 1500, opacity = 0.2 } = {}) {
+const grain = (opacity = 0.35, color = "#4a3018") => '<rect width="' + W + '" height="' + H + '" filter="' + def("grain" + color, (id) => noise(id, ".75", 3, color, 0.9, -0.36)) + '" opacity="' + opacity + '"/>';
+function rays(x, y, color, { count = 24, length = Math.max(1500, W), opacity = 0.2 } = {}) {
   let d = "";
   for (let i = 0; i < count; i++) d += line([[x, y], at(x, y, (i * 360) / count, length), at(x, y, ((i + 0.5) * 360) / count, length)]) + "Z";
   return '<path d="' + d + '" fill="' + color + '" opacity="' + opacity + '"/>';
 }
 const glow = (x, y, r, color = "#ffd98a", opacity = 0.8) => '<circle cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + r + '" opacity="' + opacity + '" fill="' + def("g" + color, (id) => '<radialGradient id="' + id + '"><stop offset="0" stop-color="' + color + '"/><stop offset=".3" stop-color="' + color + '" stop-opacity=".5"/><stop offset="1" stop-color="' + color + '" stop-opacity="0"/></radialGradient>') + '"/>';
-const bokeh = (colors, { count = 26, x = 0, y = 0, w = 1080, h = 1920 } = {}) => times(count, () => '<circle cx="' + n1(x + rnd(0, w)) + '" cy="' + n1(y + rnd(0, h)) + '" r="' + n1(rnd(14, 70)) + '" fill="' + pick(colors) + '" opacity="' + n1(rnd(0.1, 0.32)) + '"/>');
-const confetti = (colors, { count = 90, x = 0, y = 0, w = 1080, h = 1920 } = {}) => times(count, () => {
+const bokeh = (colors, { count = 26, x = 0, y = 0, w = W, h = H } = {}) => times(count, () => '<circle cx="' + n1(x + rnd(0, w)) + '" cy="' + n1(y + rnd(0, h)) + '" r="' + n1(rnd(14, 70)) + '" fill="' + pick(colors) + '" opacity="' + n1(rnd(0.1, 0.32)) + '"/>');
+const confetti = (colors, { count = 90, x = 0, y = 0, w = W, h = H } = {}) => times(count, () => {
   const a = n1(x + rnd(0, w)), b = n1(y + rnd(0, h)), s = rnd(8, 20);
   return '<g transform="translate(' + a + " " + b + ") rotate(" + Math.floor(rnd(0, 360)) + ')" fill="' + pick(colors) + '">' + pick(['<rect width="' + n1(s) + '" height="' + n1(s * 0.5) + '" rx="2"/>', '<circle r="' + n1(s * 0.4) + '"/>', '<path d="M0 0q' + n1(s * 0.5) + " " + n1(-s) + " " + n1(s) + " 0t" + n1(s) + ' 0v5q' + n1(-s * 0.5) + " " + n1(s) + " " + n1(-s) + " 0t" + n1(-s) + ' 0z"/>']) + "</g>";
 });
 function waves(y, colors, { step = 80, height = 50, up = false } = {}) {
   return list(colors).map((color, i) => {
-    const base = y + i * step * (up ? -1 : 1), end = up ? -80 : 2000, p = rnd(0, 6);
-    const points = Array.from({ length: 41 }, (_, j) => [j * 28 - 20, base + Math.sin(j / 6 + p) * height + Math.sin(j / 2.7 + p) * height * 0.25]);
-    return lifted('<path d="' + line([[-20, end], ...points, [1100, end]]) + 'Z" fill="' + color + '"/>', 10);
+    const base = y + i * step * (up ? -1 : 1), end = up ? -80 : H + 80, p = rnd(0, 6);
+    const points = Array.from({ length: Math.ceil((W + 20) / 28) + 1 }, (_, j) => [j * 28 - 20, base + Math.sin(j / 6 + p) * height + Math.sin(j / 2.7 + p) * height * 0.25]);
+    return lifted('<path d="' + line([[-20, end], ...points, [W + 20, end]]) + 'Z" fill="' + color + '"/>', 10);
   }).join("");
 }
-function tiles(color, { x = 0, y = 0, w = 1080, h = 1920, size = 120, opacity = 0.16 } = {}) {
+function tiles(color, { x = 0, y = 0, w = W, h = H, size = 120, opacity = 0.16 } = {}) {
   const fill = def("t" + color + size, (id) => '<pattern id="' + id + '" width="' + size + '" height="' + size + '" patternUnits="userSpaceOnUse"><g fill="none" stroke="' + color + '" stroke-width="3" transform="translate(' + size / 2 + " " + size / 2 + ')"><path d="M' + [0, 45].map((r) => line([0, 1, 2, 3].map((i) => at(0, 0, r + i * 90, size * 0.36))).slice(1) + "Z").join("M") + '"/><path d="M' + [0, 90, 180, 270].map((r) => line([at(0, 0, r, size * 0.36), at(0, 0, r, size / 2)]).slice(1)).join("M") + '"/><circle r="' + size * 0.12 + '"/></g></pattern>');
   return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + fill + '" opacity="' + opacity + '"/>';
 }
 
 // Frames, photos and labels
-const border = (inset, color, width = 4, radius = 0) => '<rect x="' + inset + '" y="' + inset + '" width="' + (1080 - inset * 2) + '" height="' + (1920 - inset * 2) + '" rx="' + radius + '" fill="none" stroke="' + paint(color) + '" stroke-width="' + width + '"/>';
+const border = (inset, color, width = 4, radius = 0) => '<rect x="' + inset + '" y="' + inset + '" width="' + (W - inset * 2) + '" height="' + (H - inset * 2) + '" rx="' + radius + '" fill="none" stroke="' + paint(color) + '" stroke-width="' + width + '"/>';
 function outline(shape, x, y, w, h, radius = 28) {
   if (shape === "circle") return "M" + x + " " + (y + h / 2) + "a" + w / 2 + " " + h / 2 + " 0 1 1 " + w + " 0a" + w / 2 + " " + h / 2 + " 0 1 1 " + -w + " 0Z";
   if (shape === "arch") return "M" + x + " " + (y + h) + "V" + (y + Math.min(w / 2, h)) + "a" + w / 2 + " " + Math.min(w / 2, h) + " 0 0 1 " + w + " 0V" + (y + h) + "Z";
@@ -225,11 +226,14 @@ function pine(x, y, deg, length = 260, { bend = 20, needles = 48, color = "#2c5a
   return svg;
 }
 function pineBorder(side = "top", { color, balls = ["#8b1e2b", "#c99b45", "#23492f"], lamps = true } = {}) {
-  const top = side === "top", k = top ? 1 : -1, y = (v) => (top ? v : 1920 - v);
-  let svg = [[-20, 18, 330], [1100, 162, 330], [180, 30, 240], [900, 150, 240], [390, 18, 230], [690, 162, 230]].map(([x, deg, l], i) => pine(x, y(35), deg * k, l, { bend: (i % 2 ? 24 : -24) * k, needles: 50, color })).join("");
+  const top = side === "top", k = top ? 1 : -1, y = (v) => (top ? v : H - v);
   balls = list(balls || []);
-  if (balls.length) svg += [[130, 178, 48], [252, 214, 31], [420, 142, 30], [660, 142, 30], [828, 214, 31], [950, 178, 48]].map(([x, v, r], i) => bauble(x, top ? v : y(v - 70), r, balls[(i < 3 ? i : 5 - i) % balls.length], { string: top ? 50 : undefined })).join("");
-  if (lamps) svg += [70, 200, 330, 480, 600, 750, 880, 1010].map((x, i) => lamp(x, y(i % 2 ? 90 : 118))).join("");
+  // A wide poster gets the garland twice.
+  const parts = Math.round(W / 1080), wide = W / 1080 / parts;
+  const all = (spots) => Array.from({ length: parts }, (_, i) => spots.map(([x, ...rest]) => [(x + i * 1080) * wide, ...rest])).flat();
+  let svg = all([[-20, 18, 330], [1100, 162, 330], [180, 30, 240], [900, 150, 240], [390, 18, 230], [690, 162, 230]]).map(([x, deg, l], i) => pine(x, y(35), deg * k, l, { bend: (i % 2 ? 24 : -24) * k, needles: 50, color })).join("");
+  if (balls.length) svg += all([[130, 178, 48], [252, 214, 31], [420, 142, 30], [660, 142, 30], [828, 214, 31], [950, 178, 48]]).map(([x, v, r], i) => bauble(x, top ? v : y(v - 70), r, balls[(i % 6 < 3 ? i % 6 : 5 - (i % 6)) % balls.length], { string: top ? 50 : undefined })).join("");
+  if (lamps) svg += all([[70], [200], [330], [480], [600], [750], [880], [1010]]).map(([x], i) => lamp(x, y(i % 2 ? 90 : 118))).join("");
   return svg;
 }
 const lamp = (x, y, color = "#ffcf6b", r = 7) => glow(x, y, r * 6, color, 0.95) + '<circle cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + r + '" fill="#fffbe6"/>';
@@ -303,5 +307,5 @@ function splash(x, y, r, color) {
   const points = Array.from({ length: 28 }, (_, i) => at(x, y, (i * 360) / 28, r * (i % 2 ? rnd(0.62, 0.8) : rnd(0.8, 1.15))));
   return '<path d="' + points.map((p, i) => { const q = points[(i + 1) % 28], m = [n1((p[0] + q[0]) / 2), n1((p[1] + q[1]) / 2)]; return (i ? "" : "M" + n1((p[0] + points[27][0]) / 2) + " " + n1((p[1] + points[27][1]) / 2)) + "Q" + n1(p[0]) + " " + n1(p[1]) + " " + m[0] + " " + m[1]; }).join("") + 'Z" fill="' + color + '"/>' + times(9, () => { const p = at(x, y, rnd(0, 360), r * rnd(1.15, 1.5)); return '<circle cx="' + n1(p[0]) + '" cy="' + n1(p[1]) + '" r="' + n1(r * rnd(0.02, 0.09)) + '" fill="' + color + '"/>'; });
 }
-const poster = (...parts) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">' + parts.flat(9).filter(Boolean).join("") + "</svg>";
+const poster = (...parts) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + " " + H + '">' + parts.flat(9).filter(Boolean).join("") + "</svg>";
 `;

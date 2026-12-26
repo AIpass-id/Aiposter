@@ -1,5 +1,6 @@
 import { events } from "@/data/events";
 import { products as productTypes } from "@/data/products";
+import { findSize, type PosterSize } from "@/data/sizes";
 import { plainLook, themes } from "@/data/themes";
 import type { LogoPosition, SavedChoices, SavedProduct } from "@/types";
 
@@ -29,7 +30,7 @@ What to write on it:
 
 How the program works:
 - It is the body of a function in plain JavaScript, without a browser, imports or network. Do not give a variable the name of a kit function, such as text or photo. It ends with: return poster(part, part, ...); The parts are SVG strings, from back to front.
-- The poster is 1080 wide and 1920 high, an Instagram Story. Text and photos stay between x 80 and 1000 and between y 250 and 1670. Only background and decorations go outside that.
+- The size of the poster and the safe area are in the brief. Text and photos stay inside the safe area. Only background and decorations go outside that.
 - Use the kit below, and write your own SVG for anything else you have in mind. Use only what this design needs. Colors are written like #8b1e2b, or "gold" for shapes and large text.
 - No other images or links, and no style sheets, scripts, animation, foreignObject or emoji.
 
@@ -46,15 +47,15 @@ The drawing kit. Every function returns an SVG string. Options in { } are option
 
 /** Where the app puts the logo: a square inside the safe margins. */
 export const logoSize = 220;
-export function logoSpot(position: LogoPosition) {
+export function logoSpot(position: LogoPosition, { safe }: PosterSize) {
   return {
-    x: position.endsWith("left") ? 80 : 1080 - 80 - logoSize,
-    y: position.startsWith("Top") ? 250 : 1920 - 250 - logoSize,
+    x: position.endsWith("left") ? safe.left : safe.right - logoSize,
+    y: position.startsWith("Top") ? safe.top : safe.bottom - logoSize,
   };
 }
 
-function logoArea(position: LogoPosition) {
-  const { x, y } = logoSpot(position);
+function logoArea(position: LogoPosition, size: PosterSize) {
+  const { x, y } = logoSpot(position, size);
   return `${logoSize} by ${logoSize} at x ${x}, y ${y}`;
 }
 
@@ -65,6 +66,10 @@ const ideas = [
   "an asymmetric one",
   "one led by the lettering",
 ];
+
+function describeSize({ name, width, height, safe, tip }: PosterSize) {
+  return `${width} wide and ${height} high, for: ${name}. Safe area: x ${safe.left} to ${safe.right}, y ${safe.top} to ${safe.bottom}. ${tip}`.trim();
+}
 
 /** Typed text on one line, without double quotes, so it can't end its quote. */
 function quote(value: string) {
@@ -118,6 +123,7 @@ export function buildPrompt(
   photos: { width: number; height: number }[],
   variation = 0,
 ) {
+  const size = findSize(c.size);
   const event = events.find((e) => e.name === c.event);
   const preset = c.themeMode === "Preset";
   const look = themes.find((t) => t.name === c.theme)?.look ?? plainLook;
@@ -148,6 +154,7 @@ export function buildPrompt(
 
   return [
     `Create a premium ${occasion} poster for a small business. It shows ${several ? `${products.length} products` : "one product"}, in the ${photos.length > 1 ? `${photos.length} photos` : "photo"} above.`,
+    section("Size", [describeSize(size)]),
     section("Business", [
       `Sells: ${c.product === "Other" ? quote(c.otherProduct) : c.product}`,
       `Type: ${type}`,
@@ -172,7 +179,7 @@ export function buildPrompt(
       c.count > 1 &&
         `This is design ${variation + 1} of ${c.count}. Each one needs a clearly different layout, so choose ${ideas[variation % ideas.length]}.`,
       c.showLogo &&
-        `Keep a calm, empty area of ${logoArea(c.logoPosition)}. The app places the customer's logo there, so do not draw one.`,
+        `Keep a calm, empty area of ${logoArea(c.logoPosition, size)}. The app places the customer's logo there, so do not draw one.`,
     ]),
   ]
     .filter(Boolean)
@@ -180,11 +187,14 @@ export function buildPrompt(
 }
 
 /** The brief for a change to a poster that is already made. */
-export function buildEditPrompt(code: string, wish: string) {
+export function buildEditPrompt(code: string, wish: string, size: PosterSize) {
   return `This is a poster you made earlier. The customer looked at it and wants a change.
 
 ## Change
 ${quote(wish)}
+
+## Size
+${describeSize(size)}
 
 ## Program of this poster
 ${code}

@@ -1,11 +1,13 @@
 import { events } from "@/data/events";
 import { extras, positions } from "@/data/options";
 import { products } from "@/data/products";
+import { sizes } from "@/data/sizes";
 import { maxProducts } from "@/lib/products";
 import type { SavedChoices, SavedProduct } from "@/types";
 
 const allExtras = Object.values(extras).flat();
 const eventNames = events.map((e) => e.name);
+const sizeNames = sizes.map((s) => s.name);
 
 function text(value: unknown, max: number) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -41,9 +43,11 @@ export function readChoices(input: unknown): SavedChoices | null {
   const themeMode = oneOf(c.themeMode, ["Preset", "Custom"] as const);
   const logoPosition = oneOf(c.logoPosition, positions);
   const count = c.count === 1 || c.count === 4 ? c.count : null;
+  // Posters from before had one size.
+  const size = oneOf(c.size ?? sizes[0].name, sizeNames);
   if (!items || !product || !event || theme === undefined) return null;
   if (!themeMode || (themeMode === "Preset" && !theme)) return null;
-  if (!logoPosition || !count) return null;
+  if (!logoPosition || !count || !size) return null;
 
   const opacity = Number(c.logoOpacity);
   return {
@@ -56,6 +60,7 @@ export function readChoices(input: unknown): SavedChoices | null {
     themeMode,
     logoPosition,
     count,
+    size,
     scene: text(c.scene, 500),
     extras: Array.isArray(c.extras)
       ? allExtras.filter((name) => (c.extras as unknown[]).includes(name))

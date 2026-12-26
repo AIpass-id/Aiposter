@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useAccount } from "@/hooks/useAccount";
 import { events } from "@/data/events";
 import { products } from "@/data/products";
+import { sizes } from "@/data/sizes";
 import { steps } from "@/data/steps";
 import { api, messageOf } from "@/lib/api";
 import {
@@ -35,6 +36,7 @@ const start: Omit<PosterChoices, "products"> = {
   logoPosition: "Top right",
   logoOpacity: 90,
   count: 4,
+  size: sizes[0].name,
 };
 
 type Generated = {

@@ -1,3 +1,5 @@
+import type { SizeName } from "@/data/sizes";
+
 export type Note = {
   id: string;
   title: string;
@@ -93,6 +95,7 @@ export type SavedChoices = {
   logoPosition: LogoPosition;
   logoOpacity: number;
   count: 1 | 4;
+  size: SizeName;
 };
 
 export type PosterChoices = Omit<SavedChoices, "products"> & {

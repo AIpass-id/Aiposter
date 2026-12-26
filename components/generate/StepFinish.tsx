@@ -1,5 +1,7 @@
+import Chip from "@/components/ui/Chip";
 import Switch from "@/components/ui/Switch";
 import Title from "@/components/ui/Title";
+import { findSize, sizes } from "@/data/sizes";
 import type { StepProps } from "@/hooks/usePosterForm";
 
 export default function StepFinish({
@@ -12,6 +14,7 @@ export default function StepFinish({
   const names = choices.products.map((p) => p.name.trim()).filter(Boolean);
   const sells = choices.product === "Other" ? choices.otherProduct : choices.product;
   const type = [sells, choices.type].map((x) => x.trim()).filter(Boolean);
+  const size = findSize(choices.size);
   const rows = [
     {
       name: choices.products.length > 1 ? "Products" : "Product",
@@ -56,6 +59,40 @@ export default function StepFinish({
           </div>
         ))}
       </dl>
+      <div>
+        <div className="mb-2 flex items-baseline justify-between">
+          <h3 className="text-sm font-semibold">Poster size</h3>
+          <span className="text-[0.8125rem] text-soft">
+            {size.width} x {size.height} px
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {sizes.map(({ name, width, height }) => (
+            <Chip
+              key={name}
+              selected={name === size.name}
+              onClick={() => change({ size: name })}
+            >
+              <span className="flex items-center gap-2">
+                {/* The shape of the poster, in a square so the names line up. */}
+                <span
+                  aria-hidden="true"
+                  className="flex size-[1.125rem] shrink-0 items-center justify-center"
+                >
+                  <span
+                    className="rounded-[2px] border-[1.5px] border-current"
+                    style={{
+                      width: `${(width / Math.max(width, height)) * 100}%`,
+                      height: `${(height / Math.max(width, height)) * 100}%`,
+                    }}
+                  />
+                </span>
+                {name}
+              </span>
+            </Chip>
+          ))}
+        </div>
+      </div>
       <div>
         <h3 className="mb-2 text-sm font-semibold">How many posters?</h3>
         {premium ? (
