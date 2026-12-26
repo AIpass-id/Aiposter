@@ -2,15 +2,13 @@ import "server-only";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { renderAsync } from "@resvg/resvg-js";
-import {
-  newQuickJSWASMModule,
-  shouldInterruptAfterDeadline,
-} from "quickjs-emscripten";
 import sharp from "sharp";
 import type { PosterSize } from "@/data/sizes";
 import { kit } from "@/lib/kit";
 import type { Placed } from "@/lib/overlap";
 import { cutMark, photoMark } from "@/lib/prompt";
+import { runInSandbox } from "@/lib/sandbox";
+import { checkWeight } from "@/lib/weight";
 
 /** A text that the kit placed, to check if it can be read. */
 type PlacedText = {
@@ -23,14 +21,14 @@ type PlacedText = {
   size: number;
 };
 
-/** In milliseconds. A busy server needs more time than a laptop. */
-const maxDrawingTime = 6000;
+/** In milliseconds. After this, the visitor gets an answer. */
+const maxRenderTime = 45_000;
+/** Enough to find the color behind a text. */
+const maxPixels = 50_000;
 
 /**
  * Runs the drawing program that Claude wrote, after our kit of drawing tools,
- * and returns its SVG and what the kit placed. It runs in a
- * sandbox (QuickJS): no files, no network, no keys, and it is stopped when it
- * takes too long. The messages of the errors go back to Claude.
+ * and returns its SVG and what the kit placed. The messages of the errors go back to Claude.
  */
 export async function runDrawing(
   code: string,
@@ -39,14 +37,7 @@ export async function runDrawing(
   /** Better text colors, from findBetterColors. */
   colors: Record<number, string> = {},
 ) {
-  // A new sandbox each time, so a crash can't reach another drawing.
-  const runtime = (await newQuickJSWASMModule()).newRuntime();
-  runtime.setMemoryLimit(64 * 1024 * 1024);
-  runtime.setMaxStackSize(512 * 1024);
-  runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + maxDrawingTime));
-  const context = runtime.newContext();
-  try {
-    const result = context.evalCode(`(function () {
+  const answer = await runInSandbox(`(function () {
 const colors = ${JSON.stringify(colors)}, W = ${size.width}, H = ${size.height};
 ${kit}
 const result = (function () {
@@ -60,32 +51,33 @@ return JSON.stringify({
   placed,
 });
 })()`);
-    if (result.error) {
-      const error = context.dump(result.error);
-      result.error.dispose();
-      throw new Error(`The program failed: ${error?.message ?? error}`);
-    }
-    const answer: unknown = context.dump(result.value);
-    result.value.dispose();
-    const { svg, texts, placed } = JSON.parse(String(answer)) as {
-      svg: string;
-      texts: PlacedText[];
-      placed: Placed[];
-    };
-    return { svg: checkSvg(tidySvg(svg), photoCount, size), texts, placed };
-  } finally {
-    try {
-      context.dispose();
-      runtime.dispose();
-    } catch {
-      // Out of memory breaks the cleaning up too. The sandbox is dropped anyway.
-    }
+  if (answer.length > 10_000_000) throw new Error("The drawing is too large. Use fewer shapes.");
+  const { svg, texts, placed } = JSON.parse(answer) as {
+    svg: string;
+    texts: PlacedText[];
+    placed: Placed[];
+  };
+  return { svg: checkSvg(tidySvg(svg), photoCount, size), texts, placed };
+}
+
+function withoutComments(svg: string) {
+  let kept = "";
+  let at = 0;
+  for (;;) {
+    const start = svg.indexOf("<!--", at);
+    if (start < 0) return kept + svg.slice(at);
+    const end = svg.indexOf("-->", start + 4);
+    if (end < 0) throw new Error("A comment has no end.");
+    kept += svg.slice(at, start);
+    at = end + 3;
   }
 }
 
 /** Repairs what would make the whole SVG unreadable. */
 function tidySvg(svg: string) {
-  return svg
+  return withoutComments(svg)
+    // More makes no difference to see, but takes forever.
+    .replace(/\bnumOctaves\s*=\s*(["'])(?!\s*[1-6]\s*\1)[^"']*\1/g, 'numOctaves="4"')
     .replace(/\bxlink:href\b/g, "href")
     .replace(/&nbsp;/g, " ")
     .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/gi, "&amp;");
@@ -104,7 +96,7 @@ function checkSvg(svg: string, photoCount: number, size: PosterSize) {
   if (root.match(/viewBox\s*=\s*["']([^"']*)["']/)?.[1] !== box) {
     throw new Error(`The root needs viewBox="${box}".`);
   }
-  if (/<!(?!--)|<\?/.test(svg)) {
+  if (/<!|<\?/.test(svg)) {
     throw new Error("Don't use DOCTYPE, CDATA or processing instructions.");
   }
   // Every "href" has to be a complete, plain attribute that we can check.
@@ -126,6 +118,7 @@ function checkSvg(svg: string, photoCount: number, size: PosterSize) {
       throw new Error(`Place ${mark} exactly once. It is there ${times} times.`);
     }
   }
+  checkWeight(svg);
   return svg;
 }
 
@@ -178,7 +171,7 @@ export async function renderPoster(
       return `href="${link}"`;
     },
   );
-  const picture = await renderAsync(complete, {
+  const rendering = renderAsync(complete, {
     fitTo: { mode: "width", value: width },
     font: {
       loadSystemFonts: false,
@@ -186,7 +179,18 @@ export async function renderPoster(
       defaultFontFamily: "Roboto",
     },
   });
-  return picture.asPng();
+  let timer: NodeJS.Timeout | undefined;
+  const tooLong = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Drawing takes too long. Use fewer shapes and filters.")),
+      maxRenderTime,
+    );
+  });
+  try {
+    return (await Promise.race([rendering, tooLong])).asPng();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** How light a color looks, from 0 to 1. */
@@ -222,8 +226,10 @@ export async function findBetterColors(poster: Buffer, texts: PlacedText[]) {
         Math.min(info.width - 1, text.x + text.w),
         Math.min(info.height - 1, text.y + text.h),
       ].map((v) => Math.floor(v));
-      for (let y = top; y < bottom; y += 2) {
-        for (let x = left; x < right; x += 2) {
+      const area = Math.max(0, right - left) * Math.max(0, bottom - top);
+      const step = Math.max(2, Math.ceil(Math.sqrt(area / maxPixels)));
+      for (let y = top; y < bottom; y += step) {
+        for (let x = left; x < right; x += step) {
           pixels++;
           const at = (y * info.width + x) * 3;
           const pixel = [data[at], data[at + 1], data[at + 2]];

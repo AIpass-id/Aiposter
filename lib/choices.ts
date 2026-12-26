@@ -3,12 +3,13 @@ import { positions } from "@/data/options";
 import { products } from "@/data/products";
 import { custom, findSizeProblem, sizes } from "@/data/sizes";
 import { maxProducts } from "@/lib/products";
+import { cleanText } from "@/lib/text";
 import type { SavedChoices, SavedProduct } from "@/types";
 
 const sizeNames = [...sizes.map((s) => s.name), custom];
 
 function text(value: unknown, max: number) {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
+  return typeof value === "string" ? cleanText(value, max) : "";
 }
 
 function oneOf<T extends string>(value: unknown, list: readonly T[]) {

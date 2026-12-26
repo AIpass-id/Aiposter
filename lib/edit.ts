@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cleanText } from "@/lib/text";
 
 /** A change to a poster that is already made. Only for premium accounts. */
 export type Edit = {
@@ -17,11 +18,12 @@ export function readEdit(form: FormData): Edit | null | undefined {
   const wish = form.get("edit");
   if (code === null && wish === null) return null;
   if (typeof code !== "string" || typeof wish !== "string") return undefined;
-  if (!code || code.length > maxCode || !wish.trim()) return undefined;
+  const text = cleanText(wish, maxWish);
+  if (!code || code.length > maxCode || !text) return undefined;
   return {
     // Forms change the line ends, and then an edit can't find its place.
     code: code.replaceAll("\r\n", "\n"),
-    wish: wish.trim().slice(0, maxWish),
+    wish: text,
   };
 }
 

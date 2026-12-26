@@ -19,6 +19,8 @@ export type Placed =
   | { kind: "text"; value: string; rows: Box[] }
   | (Box & { kind: string; value?: undefined });
 
+const short = (value: string) => String(value).slice(0, 100);
+
 const range = ({ x, y, w, h }: Box) =>
   `x ${Math.round(x)} to ${Math.round(x + w)}, y ${Math.round(y)} to ${Math.round(y + h)}`;
 
@@ -82,6 +84,9 @@ function readOrder(svg: string) {
   return order;
 }
 
+/** Lines of text that are measured, and mistakes that Claude hears about. */
+const [maxRows, maxProblems] = [150, 20];
+
 /** Texts that are covered, half on something, or outside the safe area. */
 export function findOverlaps(
   svg: string,
@@ -90,9 +95,11 @@ export function findOverlaps(
   logo: Box | null,
 ) {
   const problems: string[] = [];
+  let rows = 0;
   const parts = readOrder(svg)
     .slice(0, 100)
-    .flatMap((mark) => placed[mark] ?? []);
+    .flatMap((mark) => placed[mark] ?? [])
+    .filter((part) => !("rows" in part) || (rows += part.rows.length) <= maxRows);
   if (logo) parts.push({ kind: "customer's logo", ...logo });
 
   parts.forEach((part, at) => {
@@ -102,7 +109,7 @@ export function findOverlaps(
     const [xs, ys] = [0, 1].map((n) => points.map((p) => p[n]));
     const [left, right] = [Math.min(...xs), Math.max(...xs)];
     const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
-    const name = `The text "${part.value}" (${range({ x: left, y: top, w: right - left, h: bottom - top })})`;
+    const name = `The text "${short(part.value)}" (${range({ x: left, y: top, w: right - left, h: bottom - top })})`;
 
     if (
       left < safe.left - 8 ||
@@ -122,7 +129,7 @@ export function findOverlaps(
       if ("rows" in other) {
         const touches = other.rows.some((row) => share(points, row) > 0.02);
         if (otherAt > at && touches) {
-          problems.push(`${name} overlaps the text "${other.value}".`);
+          problems.push(`${name} overlaps the text "${short(other.value)}".`);
         }
         return;
       }
@@ -135,5 +142,5 @@ export function findOverlaps(
       }
     });
   });
-  return problems;
+  return problems.slice(0, maxProblems);
 }

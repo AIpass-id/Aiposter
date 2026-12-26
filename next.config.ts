@@ -20,7 +20,7 @@ const nextConfig: NextConfig = {
   // These read their own files, so they can't be bundled.
   serverExternalPackages: ["@resvg/resvg-js", "quickjs-emscripten"],
   outputFileTracingIncludes: {
-    "/api/generate": ["./node_modules/@expo-google-fonts/{playfair-display,roboto}/*/*.ttf"],
+    "/api/generate": ["./node_modules/@expo-google-fonts/{playfair-display,roboto}/*/*.ttf", "./node_modules/{quickjs-emscripten,quickjs-emscripten-core,@jitl}/**/*.{js,cjs,mjs,json,wasm}"],
   },
   cacheComponents: true,
   partialPrefetching: true,
