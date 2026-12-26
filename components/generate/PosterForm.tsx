@@ -51,11 +51,7 @@ export default function PosterForm() {
             <p className="text-sm text-accent-dark">{form.missing}</p>
           )}
           <p role="status" className="text-sm text-accent-dark empty:hidden">
-            {form.busy ? (
-              <span className="animate-pulse">{form.message}</span>
-            ) : (
-              form.message
-            )}
+            {form.message}
           </p>
         </div>
         <BottomBar>

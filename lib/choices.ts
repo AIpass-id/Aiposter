@@ -1,12 +1,12 @@
 import { events } from "@/data/events";
 import { positions } from "@/data/options";
 import { products } from "@/data/products";
-import { sizes } from "@/data/sizes";
+import { custom, findSizeProblem, sizes } from "@/data/sizes";
 import { maxProducts } from "@/lib/products";
 import type { SavedChoices, SavedProduct } from "@/types";
 
 const eventNames = events.map((e) => e.name);
-const sizeNames = sizes.map((s) => s.name);
+const sizeNames = [...sizes.map((s) => s.name), custom];
 
 function text(value: unknown, max: number) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -44,9 +44,12 @@ export function readChoices(input: unknown): SavedChoices | null {
   const count = c.count === 1 || c.count === 4 ? c.count : null;
   // Posters from before had one size.
   const size = oneOf(c.size ?? sizes[0].name, sizeNames);
+  const customWidth = size === custom ? text(c.customWidth, 4) : "";
+  const customHeight = size === custom ? text(c.customHeight, 4) : "";
   if (!items || !product || !event || theme === undefined) return null;
   if (!themeMode || (themeMode === "Preset" && !theme)) return null;
   if (!logoPosition || !count || !size) return null;
+  if (findSizeProblem({ size, customWidth, customHeight })) return null;
 
   const opacity = Number(c.logoOpacity);
   return {
@@ -60,6 +63,8 @@ export function readChoices(input: unknown): SavedChoices | null {
     logoPosition,
     count,
     size,
+    customWidth,
+    customHeight,
     scene: text(c.scene, 500),
     headline: text(c.headline, 100),
     tagline: text(c.tagline, 200),

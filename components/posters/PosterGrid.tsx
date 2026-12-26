@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import Chip from "@/components/ui/Chip";
 import SavedImage from "@/components/ui/SavedImage";
+import Spinner from "@/components/ui/Spinner";
 import Title from "@/components/ui/Title";
 import { dateGroup, formatTime } from "@/lib/format";
 import { posterKey } from "@/lib/images";
@@ -12,11 +13,14 @@ import type { Poster } from "@/types";
 /** All posters, grouped by date, with a product filter. */
 export default function PosterGrid({
   posters,
+  making,
   selected,
 }: {
   posters: Poster[];
+  /** A new poster is being made now. */
+  making: boolean;
   /** Desktop only: the poster shown on the right. */
-  selected: string;
+  selected?: string;
 }) {
   const [filter, setFilter] = useState("All");
   const filters = ["All", ...new Set(posters.map((p) => p.product))];
@@ -26,13 +30,28 @@ export default function PosterGrid({
   return (
     <div className="flex flex-col gap-4">
       <Title title="My posters" text="All the posters you have made." />
-      <div className="flex flex-wrap gap-2">
-        {filters.map((name) => (
-          <Chip key={name} selected={filter === name} onClick={() => setFilter(name)}>
-            {name}
-          </Chip>
-        ))}
-      </div>
+      {posters.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {filters.map((name) => (
+            <Chip key={name} selected={filter === name} onClick={() => setFilter(name)}>
+              {name}
+            </Chip>
+          ))}
+        </div>
+      )}
+      {making && (
+        <div className="grid grid-cols-2 gap-x-4 sm:grid-cols-3 lg:grid-cols-4">
+          <Link href="/posters" scroll={false} className="animate-rise">
+            <span className="flex h-[12.25rem] items-center justify-center rounded-xl bg-page lg:h-[7.75rem]">
+              <Spinner className="size-9 border-[3px]" />
+            </span>
+            <span className="mt-1.5 block text-sm font-semibold">New poster</span>
+            <span className="block text-xs text-soft">
+              Being made<span className="lg:hidden">. Keep this tab open.</span>
+            </span>
+          </Link>
+        </div>
+      )}
       {groups.map((group) => (
         <section key={group}>
           <h3 className="mb-2.5 text-[0.9375rem] font-semibold lg:text-sm">

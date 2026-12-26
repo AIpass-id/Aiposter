@@ -1,7 +1,8 @@
 import Chip from "@/components/ui/Chip";
+import Input from "@/components/ui/Input";
 import Switch from "@/components/ui/Switch";
 import Title from "@/components/ui/Title";
-import { findSize, sizes } from "@/data/sizes";
+import { custom, findSize, findSizeProblem, sizes } from "@/data/sizes";
 import type { StepProps } from "@/hooks/usePosterForm";
 
 export default function StepFinish({
@@ -14,7 +15,10 @@ export default function StepFinish({
   const names = choices.products.map((p) => p.name.trim()).filter(Boolean);
   const sells = choices.product === "Other" ? choices.otherProduct : choices.product;
   const type = [sells, choices.type].map((x) => x.trim()).filter(Boolean);
-  const size = findSize(choices.size);
+  const size = findSize(choices);
+  const isCustom = choices.size === custom;
+  const { width, height } = size.output ?? size;
+  const digits = (value: string) => value.replace(/\D/g, "").slice(0, 4);
   const rows = [
     {
       name: choices.products.length > 1 ? "Products" : "Product",
@@ -62,15 +66,17 @@ export default function StepFinish({
       <div>
         <div className="mb-2 flex items-baseline justify-between">
           <h3 className="text-sm font-semibold">Poster size</h3>
-          <span className="text-[0.8125rem] text-soft">
-            {size.width} x {size.height} px
-          </span>
+          {!findSizeProblem(choices) && (
+            <span className="text-[0.8125rem] text-soft">
+              {width} x {height} px
+            </span>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-2">
           {sizes.map(({ name, width, height }) => (
             <Chip
               key={name}
-              selected={name === size.name}
+              selected={name === choices.size}
               onClick={() => change({ size: name })}
             >
               <span className="flex items-center gap-2">
@@ -91,7 +97,46 @@ export default function StepFinish({
               </span>
             </Chip>
           ))}
+          <div className="col-span-2 grid">
+            <Chip
+              selected={isCustom}
+              onClick={() =>
+                // Starts with the size that was selected.
+                change({
+                  size: custom,
+                  customWidth: choices.customWidth || String(width),
+                  customHeight: choices.customHeight || String(height),
+                })
+              }
+            >
+              <span className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="size-[1.125rem] shrink-0 rounded-[2px] border-[1.5px] border-dashed border-current"
+                />
+                Custom size
+              </span>
+            </Chip>
+          </div>
         </div>
+        {isCustom && (
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <Input
+              label="Width (px)"
+              placeholder="ex: 1200"
+              inputMode="numeric"
+              value={choices.customWidth}
+              onValue={(value) => change({ customWidth: digits(value) })}
+            />
+            <Input
+              label="Height (px)"
+              placeholder="ex: 1500"
+              inputMode="numeric"
+              value={choices.customHeight}
+              onValue={(value) => change({ customHeight: digits(value) })}
+            />
+          </div>
+        )}
       </div>
       <div>
         <h3 className="mb-2 text-sm font-semibold">How many posters?</h3>

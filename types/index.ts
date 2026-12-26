@@ -1,4 +1,4 @@
-import type { SizeName } from "@/data/sizes";
+import type { SizeChoice } from "@/data/sizes";
 
 export type Note = {
   id: string;
@@ -75,7 +75,7 @@ export type FormProduct = SavedProduct & {
 };
 
 /** The choices that are sent to the server and saved with each version. */
-export type SavedChoices = {
+export type SavedChoices = SizeChoice & {
   /** In the same order as the photos. */
   products: SavedProduct[];
   product: string;
@@ -94,7 +94,6 @@ export type SavedChoices = {
   logoPosition: LogoPosition;
   logoOpacity: number;
   count: 1 | 4;
-  size: SizeName;
 };
 
 export type PosterChoices = Omit<SavedChoices, "products"> & {

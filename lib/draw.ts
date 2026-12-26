@@ -9,7 +9,8 @@ import {
 import sharp from "sharp";
 import type { PosterSize } from "@/data/sizes";
 import { kit } from "@/lib/kit";
-import { photoMark } from "@/lib/prompt";
+import type { Placed } from "@/lib/overlap";
+import { cutMark, photoMark } from "@/lib/prompt";
 
 /** A text that the kit placed, to check if it can be read. */
 type PlacedText = {
@@ -27,7 +28,7 @@ const maxDrawingTime = 6000;
 
 /**
  * Runs the drawing program that Claude wrote, after our kit of drawing tools,
- * and returns its SVG and the texts the kit placed. It runs in a
+ * and returns its SVG and what the kit placed. It runs in a
  * sandbox (QuickJS): no files, no network, no keys, and it is stopped when it
  * takes too long. The messages of the errors go back to Claude.
  */
@@ -56,6 +57,7 @@ if (typeof drawn !== "string") throw new Error("The program has to return the SV
 return JSON.stringify({
   svg: drawn.trim().replace(/^<svg\\b[^>]*>/, (root) => root + "<defs>" + defs.join("") + "</defs>"),
   texts: written,
+  placed,
 });
 })()`);
     if (result.error) {
@@ -65,11 +67,12 @@ return JSON.stringify({
     }
     const answer: unknown = context.dump(result.value);
     result.value.dispose();
-    const { svg, texts } = JSON.parse(String(answer)) as {
+    const { svg, texts, placed } = JSON.parse(String(answer)) as {
       svg: string;
       texts: PlacedText[];
+      placed: Placed[];
     };
-    return { svg: checkSvg(tidySvg(svg), photoCount, size), texts };
+    return { svg: checkSvg(tidySvg(svg), photoCount, size), texts, placed };
   } finally {
     try {
       context.dispose();
@@ -108,14 +111,17 @@ function checkSvg(svg: string, photoCount: number, size: PosterSize) {
   const links = [...svg.matchAll(/\bhref\s*=\s*(["'])(.*?)\1/g)].map((m) => m[2]);
   const mentions = svg.match(/\bhref\b/gi)?.length ?? 0;
   const marks = Array.from({ length: photoCount }, (_, i) => photoMark(i));
+  const cuts = marks.map((_, i) => cutMark(i));
+  // A photo that is cut out counts as that photo.
+  const photoOf = (link: string) => marks[cuts.indexOf(link)] ?? link;
   if (
     links.length !== mentions ||
-    links.some((link) => !marks.includes(link) && !/^#[\w-]+$/.test(link))
+    links.some((link) => !marks.includes(photoOf(link)) && !/^#[\w-]+$/.test(link))
   ) {
     throw new Error(`Only links to "#id" and "${marks.join('", "')}" are allowed.`);
   }
   for (const mark of marks) {
-    const times = links.filter((link) => link === mark).length;
+    const times = links.filter((link) => photoOf(link) === mark).length;
     if (times !== 1) {
       throw new Error(`Place ${mark} exactly once. It is there ${times} times.`);
     }
@@ -147,15 +153,33 @@ function getFonts() {
 /** Turns the SVG into a PNG. "logo" is SVG code that goes on top. */
 export async function renderPoster(
   svg: string,
-  { photos, logo, size }: { photos: string[]; logo: string; size: PosterSize },
+  {
+    photos,
+    cuts = [],
+    logo,
+    size,
+  }: {
+    photos: string[];
+    /** The same photos without their background. Empty when it isn't plain. */
+    cuts?: string[];
+    logo: string;
+    size: PosterSize;
+  },
+  width: number = size.width,
 ) {
   const end = svg.lastIndexOf("</svg>");
   const complete = (svg.slice(0, end) + logo + "</svg>").replace(
-    /\bhref\s*=\s*(["'])PRODUCT_PHOTO_(\d)\1/g,
-    (_, _quote, number) => `href="${photos[number - 1]}"`,
+    /\bhref\s*=\s*(["'])PRODUCT_PHOTO_(\d)(_CUT)?\1/g,
+    (_, _quote, number, cut) => {
+      const link = (cut ? cuts : photos)[number - 1];
+      if (!link) {
+        throw new Error(`Photo ${number} can't be cut out: its background isn't plain. Use it without cut.`);
+      }
+      return `href="${link}"`;
+    },
   );
   const picture = await renderAsync(complete, {
-    fitTo: { mode: "width", value: size.width },
+    fitTo: { mode: "width", value: width },
     font: {
       loadSystemFonts: false,
       fontFiles: getFonts(),

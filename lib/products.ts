@@ -1,3 +1,4 @@
+import { findSizeProblem } from "@/data/sizes";
 import type { FormProduct, PosterChoices, SavedChoices } from "@/types";
 
 /** More would be too small to read on one poster. */
@@ -21,7 +22,7 @@ export function findMissing(choices: PosterChoices) {
       return `${who} needs ${needs.join(" and ")} first.`;
     }
   }
-  return findMissingType(choices);
+  return findMissingType(choices) ?? findSizeProblem(choices);
 }
 
 /** The same, for what people sell. */

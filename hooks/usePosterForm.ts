@@ -1,5 +1,7 @@
+import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { useAccount } from "@/hooks/useAccount";
+import { finishMaking, startMaking, useMaking } from "@/hooks/useMaking";
 import { events } from "@/data/events";
 import { products } from "@/data/products";
 import { sizes } from "@/data/sizes";
@@ -36,6 +38,8 @@ const start: Omit<PosterChoices, "products"> = {
   logoOpacity: 90,
   count: 4,
   size: sizes[0].name,
+  customWidth: "",
+  customHeight: "",
 };
 
 type Generated = {
@@ -65,7 +69,10 @@ export function usePosterForm() {
   const [versions, setVersions] = useState<Version[]>([]);
   const [versionId, setVersionId] = useState("");
   const [picked, setPicked] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const making = useMaking().busy;
+  const busy = editing || making;
+  const router = useRouter();
   const [message, setMessage] = useState("");
   /** Under the edit bar, beside the poster. */
   const [editMessage, setEditMessage] = useState("");
@@ -73,7 +80,8 @@ export function usePosterForm() {
   const [showResult, setShowResult] = useState(false);
 
   /** Free accounts make one poster. The server checks this too. */
-  const premium = useAccount()?.plan === "premium";
+  const account = useAccount();
+  const premium = account?.plan === "premium";
   const count = premium ? choices.count : 1;
   const missing = findMissing(choices);
 
@@ -136,10 +144,14 @@ export function usePosterForm() {
     return problem;
   }
 
+  /** My posters shows that it is busy, and the posters when they are ready. */
   async function generate() {
     if (missing || busy) return;
-    setBusy(true);
-    setMessage("Making your posters. This can take a few minutes, so keep this page open.");
+    if (account === null) return setMessage("Please log in first.");
+    setMessage("");
+    startMaking();
+    router.push("/posters");
+    let problem = "";
     try {
       // Vercel allows 4.5 MB for all photos together.
       const size = choices.products.length > 1 ? 1200 : 1600;
@@ -155,18 +167,18 @@ export function usePosterForm() {
       }
       if (posterId) body.set("posterId", posterId);
       const made = await api<Generated>("generate", { method: "POST", body });
-      setMessage(await show(made, body));
+      problem = await show(made, body);
     } catch (error) {
-      setMessage(messageOf(error));
-    } finally {
-      setBusy(false);
+      problem = messageOf(error);
     }
+    setMessage(problem);
+    finishMaking(problem);
   }
 
   /** Changes the selected poster into a new version. Premium only. */
   async function edit(wish: string) {
     if (busy || !wish.trim()) return false;
-    setBusy(true);
+    setEditing(true);
     setEditMessage("Changing your poster. Keep this page open.");
     try {
       const body = new FormData();
@@ -195,7 +207,7 @@ export function usePosterForm() {
       setEditMessage(messageOf(error));
       return false;
     } finally {
-      setBusy(false);
+      setEditing(false);
     }
   }
 

@@ -1,0 +1,139 @@
+import type { PosterSize } from "@/data/sizes";
+
+/** A box that turns around its middle, or around cx, cy. */
+type Box = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotate?: number;
+  cx?: number;
+  cy?: number;
+  round?: boolean;
+  /** A ribbon has tails outside its box. Text may not be on them. */
+  tail?: number;
+};
+
+/** What the kit placed. lib/kit.ts puts its number in the SVG as data-mark. */
+export type Placed =
+  | { kind: "text"; value: string; rows: Box[] }
+  | (Box & { kind: string; value?: undefined });
+
+const range = ({ x, y, w, h }: Box) =>
+  `x ${Math.round(x)} to ${Math.round(x + w)}, y ${Math.round(y)} to ${Math.round(y + h)}`;
+
+function turn([x, y]: number[], box: Box, direction: 1 | -1) {
+  if (!box.rotate) return [x, y];
+  const cx = box.cx ?? box.x + box.w / 2;
+  const cy = box.cy ?? box.y + box.h / 2;
+  const angle = (direction * box.rotate * Math.PI) / 180;
+  const [dx, dy] = [x - cx, y - cy];
+  return [
+    cx + dx * Math.cos(angle) - dy * Math.sin(angle),
+    cy + dx * Math.sin(angle) + dy * Math.cos(angle),
+  ];
+}
+
+/** Points spread over the box, as they are on the poster. */
+function pointsOf(box: Box) {
+  const [columns, lines] = [24, 6];
+  return Array.from({ length: columns * lines }, (_, i) =>
+    turn(
+      [
+        box.x + (box.w * ((i % columns) + 0.5)) / columns,
+        box.y + (box.h * (Math.floor(i / columns) + 0.5)) / lines,
+      ],
+      box,
+      1,
+    ),
+  );
+}
+
+/** Which part of the points is in the box, from 0 to 1. */
+function share(points: number[][], box: Box, tail = 0) {
+  const inside = points.filter((point) => {
+    const [x, y] = turn(point, box, -1);
+    const dx = (x - box.x - box.w / 2) / (box.w / 2 + tail);
+    const dy = (y - box.y - box.h / 2) / (box.h / 2);
+    return box.round ? Math.hypot(dx, dy) <= 1 : Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
+  });
+  return inside.length / points.length;
+}
+
+/**
+ * The marks in the order they are drawn. What Claude moved with its own
+ * transform isn't where the kit put it, so that can't be measured.
+ */
+function readOrder(svg: string) {
+  const order: number[] = [];
+  const moved: boolean[] = [];
+  for (const [tag, attributes = ""] of svg.matchAll(/<g\b([^>]*)>|<\/g>/g)) {
+    if (tag === "</g>") {
+      moved.pop();
+      continue;
+    }
+    if (tag.endsWith("/>")) continue;
+    const mark = attributes.match(/data-mark="(\d+)"/);
+    const inMoved = moved.at(-1) ?? false;
+    if (mark && !inMoved) order.push(Number(mark[1]));
+    // The kit turns its own parts inside their mark, and nothing is placed there.
+    moved.push(inMoved || /\btransform\s*=/.test(attributes));
+  }
+  return order;
+}
+
+/** Texts that are covered, half on something, or outside the safe area. */
+export function findOverlaps(
+  svg: string,
+  placed: Placed[],
+  { safe }: PosterSize,
+  logo: Box | null,
+) {
+  const problems: string[] = [];
+  const parts = readOrder(svg)
+    .slice(0, 100)
+    .flatMap((mark) => placed[mark] ?? []);
+  if (logo) parts.push({ kind: "customer's logo", ...logo });
+
+  parts.forEach((part, at) => {
+    if (part.kind !== "text" || !("rows" in part)) return;
+    const points = part.rows.flatMap(pointsOf);
+    if (points.length === 0) return;
+    const [xs, ys] = [0, 1].map((n) => points.map((p) => p[n]));
+    const [left, right] = [Math.min(...xs), Math.max(...xs)];
+    const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+    const name = `The text "${part.value}" (${range({ x: left, y: top, w: right - left, h: bottom - top })})`;
+
+    if (
+      left < safe.left - 8 ||
+      right > safe.right + 8 ||
+      top < safe.top - 8 ||
+      bottom > safe.bottom + 8
+    ) {
+      problems.push(`${name} is partly outside the safe area.`);
+    }
+    // What the text stands on, such as a price badge, may cover other things.
+    const base = parts.findLastIndex(
+      (other, otherAt) =>
+        otherAt < at && !("rows" in other) && share(points, other) >= 0.95,
+    );
+    parts.forEach((other, otherAt) => {
+      if (other === part) return;
+      if ("rows" in other) {
+        const touches = other.rows.some((row) => share(points, row) > 0.02);
+        if (otherAt > at && touches) {
+          problems.push(`${name} overlaps the text "${other.value}".`);
+        }
+        return;
+      }
+      if (otherAt <= base || share(points, other, other.tail) <= 0.03) return;
+      const where = `the ${other.kind} (${range(other)})`;
+      if (share(points, other) < 0.95) {
+        problems.push(`${name} is only partly on ${where}. Put it completely on it or completely beside it.`);
+      } else if (otherAt > at) {
+        problems.push(`${name} is hidden behind ${where}.`);
+      }
+    });
+  });
+  return problems;
+}

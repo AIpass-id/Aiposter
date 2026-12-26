@@ -1,13 +1,17 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages";
+import type {
+  BetaContentBlockParam,
+  BetaToolResultContentBlockParam,
+} from "@anthropic-ai/sdk/resources/beta/messages";
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import sharp from "sharp";
+import { cutOut } from "@/lib/cutout";
 import { findBetterColors, renderPoster, runDrawing } from "@/lib/draw";
 import { findSize, type PosterSize } from "@/data/sizes";
+import { findOverlaps } from "@/lib/overlap";
 import type { Edit } from "@/lib/edit";
 import {
-  buildCheckPrompt,
   buildEditPrompt,
   buildPrompt,
   logoSize,
@@ -18,11 +22,8 @@ import {
 import type { SavedChoices } from "@/types";
 
 const model = "claude-opus-5-6";
-/** Drawing needs one request. The others are to repair a program that didn't run. */
-const drawRequests = 3;
-/** After the drawing, this many fresh Claudes look at it, each after the other. */
-const checks = 2;
-const checkRequests = 2;
+/** After its first drawing, Claude sees the poster and can fix it this often. */
+const maxFixes = 5;
 /** Claude stops here, so there is time left to finish (see maxDuration). */
 const maxTime = 230_000;
 /** Vercel limits an answer to 4.5 MB: this leaves room for four posters. */
@@ -68,15 +69,33 @@ type Pictures = {
 };
 
 /** What a program needs to become a poster. */
-type Art = { photos: string[]; logo: string; size: PosterSize };
-type Drawing = { poster: Buffer; code: string };
+type Art = {
+  photos: string[];
+  /** Without their background, or "". */
+  cuts: string[];
+  logo: string;
+  logoPosition: SavedChoices["logoPosition"];
+  size: PosterSize;
+};
+/** "problems" are the texts that overlap something. */
+type Picture = { poster: Buffer; svg: string; problems: string[] };
+type Drawing = Picture & { code: string };
 /** The poster as a data URL, and the program that drew it. */
 type Made = { image: string; code: string };
 
-const finish = async ({ poster, code }: Drawing): Promise<Made> => ({
-  image: toDataUrl(await toJpeg(poster), "jpeg"),
-  code,
-});
+async function finish(drawing: Drawing, art: Art): Promise<Made> {
+  let { poster } = drawing;
+  const { output } = art.size;
+  if (output && output.width !== art.size.width) {
+    // Drawn again instead of stretched, so large sizes stay sharp.
+    const exact = await renderPoster(drawing.svg, art, output.width);
+    poster = await sharp(exact)
+      .resize(output.width, output.height, { fit: "fill" })
+      .png()
+      .toBuffer();
+  }
+  return { image: toDataUrl(await toJpeg(poster), "jpeg"), code: drawing.code };
+}
 
 /** What Claude looks at: large enough to read, and cheaper. */
 const smallCopy = (poster: Buffer) =>
@@ -98,14 +117,17 @@ async function readPictures({ choices, photos, logo }: Pictures) {
   const size = photos.length > 1 ? 1200 : 1600;
   return {
     photos: await Promise.all(
-      photos.map(async (photo) =>
-        sharp(await photo.arrayBuffer())
+      photos.map(async (photo) => {
+        const { data, info } = await sharp(await photo.arrayBuffer())
           .rotate()
           .resize(size, size, { fit: "inside", withoutEnlargement: true })
           .flatten({ background: "#fff" })
           .jpeg({ quality: 90 })
-          .toBuffer({ resolveWithObject: true }),
-      ),
+          .toBuffer({ resolveWithObject: true });
+        // Only an extra: without it, the photo keeps its background.
+        const cut = await cutOut(data).catch(() => null);
+        return { data, info, cut };
+      }),
     ),
     logo: logo ? await logoCode(logo, choices) : "",
   };
@@ -113,9 +135,8 @@ async function readPictures({ choices, photos, logo }: Pictures) {
 
 /**
  * Makes the posters as data URLs. For each poster one Claude writes a program
- * that draws it, a second one looks at the result and fixes it, and a third one
- * does the same with the second version. When some posters fail, the others are
- * still returned.
+ * that draws it, looks at the result and fixes it. When some posters fail, the
+ * others are still returned.
  */
 export async function makePosters(input: Pictures) {
   const { choices } = input;
@@ -133,17 +154,23 @@ export async function makePosters(input: Pictures) {
   const signal = AbortSignal.timeout(maxTime);
   const art: Art = {
     photos: photos.map((photo) => toDataUrl(photo.data, "jpeg")),
+    cuts: photos.map(({ cut }) => (cut ? toDataUrl(cut.data, "png") : "")),
     logo,
-    size: findSize(choices.size),
+    logoPosition: choices.logoPosition,
+    size: findSize(choices),
   };
   const results = await Promise.allSettled(
     Array.from({ length: choices.count }, async (_, variation) => {
       const brief = buildPrompt(
         { ...choices, showLogo: logo !== "" },
-        photos.map((photo) => photo.info),
+        photos.map(({ info, cut }) => ({
+          width: info.width,
+          height: info.height,
+          cut: cut?.info,
+        })),
         variation,
       );
-      const first = await askClaude({
+      const drawing = await askClaude({
         content: [
           ...small.flatMap((photo, i) => [
             { type: "text" as const, text: `${photoMark(i)}:` },
@@ -152,11 +179,10 @@ export async function makePosters(input: Pictures) {
           { type: "text", text: brief },
         ],
         art,
-        requests: drawRequests,
         signal,
       });
-      if (!first) throw new Error("Claude didn't finish a drawing.");
-      return finish(await checkPoster(first, { brief, art, signal }));
+      if (!drawing) throw new Error("Claude didn't finish a drawing.");
+      return finish(drawing, art);
     }),
   );
 
@@ -169,70 +195,44 @@ export async function makePosters(input: Pictures) {
   return posters;
 }
 
-/** Each time a new Claude, which didn't make the version it looks at. */
-async function checkPoster(
-  drawing: Drawing,
-  input: { brief: string; art: Art; signal: AbortSignal },
-) {
-  let best = drawing;
-  for (let i = 0; i < checks; i++) {
-    try {
-      const fixed = await askClaude({
-        content: [
-          pictureBlock(await smallCopy(best.poster)),
-          { type: "text", text: buildCheckPrompt(input.brief, best.code) },
-        ],
-        art: input.art,
-        code: best.code,
-        requests: checkRequests,
-        signal: input.signal,
-      });
-      // Nothing was drawn when nothing was wrong.
-      if (fixed) best = fixed;
-    } catch (error) {
-      // Too slow or too busy to check: the last version is still good to have.
-      console.warn(
-        "A poster wasn't checked:",
-        error instanceof Error ? error.message.slice(0, 300) : error,
-      );
-    }
-  }
-  return best;
-}
-
 /** Changes one poster: Claude sees it and repairs parts of its program. */
 export async function editPoster(input: Pictures & { edit: Edit }) {
   const { code, wish } = input.edit;
   const { photos, logo } = await readPictures(input);
   const art: Art = {
     photos: photos.map((photo) => toDataUrl(photo.data, "jpeg")),
+    cuts: photos.map(({ cut }) => (cut ? toDataUrl(cut.data, "png") : "")),
     logo,
-    size: findSize(input.choices.size),
+    logoPosition: input.choices.logoPosition,
+    size: findSize(input.choices),
   };
   // The program comes from the browser, so it runs in the sandbox like any other.
   const now = await drawPoster(code, art);
   const edited = await askClaude({
     content: [
-      pictureBlock(await smallCopy(now)),
+      pictureBlock(await smallCopy(now.poster)),
       { type: "text", text: buildEditPrompt(code, wish, art.size) },
     ],
     art,
     code,
-    requests: drawRequests,
     signal: AbortSignal.timeout(maxTime),
   });
   if (!edited) throw new Error("Claude didn't make the change.");
-  return finish(edited);
+  return finish(edited, art);
 }
 
 /** Runs the program and makes sure that all text can be read. */
-async function drawPoster(code: string, art: Art) {
+async function drawPoster(code: string, art: Art): Promise<Picture> {
   const drawn = await runDrawing(code, art.photos.length, art.size);
-  const picture = await renderPoster(drawn.svg, art);
-  const colors = await findBetterColors(picture, drawn.texts);
-  if (Object.keys(colors).length === 0) return picture;
+  const poster = await renderPoster(drawn.svg, art);
+  const logoBox = art.logo
+    ? { ...logoSpot(art.logoPosition, art.size), w: logoSize, h: logoSize }
+    : null;
+  const problems = findOverlaps(drawn.svg, drawn.placed, art.size, logoBox);
+  const colors = await findBetterColors(poster, drawn.texts);
+  if (Object.keys(colors).length === 0) return { poster, svg: drawn.svg, problems };
   const better = await runDrawing(code, art.photos.length, art.size, colors);
-  return renderPoster(better.svg, art);
+  return { poster: await renderPoster(better.svg, art), svg: better.svg, problems };
 }
 
 async function logoCode(file: File, choices: SavedChoices) {
@@ -240,34 +240,32 @@ async function logoCode(file: File, choices: SavedChoices) {
     .resize(600, 600, { fit: "inside", withoutEnlargement: true })
     .png()
     .toBuffer();
-  const { x, y } = logoSpot(
-    choices.logoPosition,
-    findSize(choices.size),
-  );
+  const { x, y } = logoSpot(choices.logoPosition, findSize(choices));
   const side = choices.logoPosition.endsWith("left") ? "xMin" : "xMax";
   return `<image href="${toDataUrl(png, "png")}" x="${x}" y="${y}" width="${logoSize}" height="${logoSize}" preserveAspectRatio="${side}YMid meet" opacity="${choices.logoOpacity / 100}"/>`;
 }
 
-/** One chat with Claude, until a drawing works. null when it drew nothing. */
+/**
+ * One chat with Claude: it draws, sees the poster, and fixes it until it is
+ * happy or has no fixes left. null when it drew nothing.
+ */
 async function askClaude(input: {
   content: BetaContentBlockParam[];
   art: Art;
-  /** The program to change, for a check or an edit. */
+  /** The program to change, for an edit. */
   code?: string;
-  /** The most requests of this chat. */
-  requests: number;
   signal: AbortSignal;
 }): Promise<Drawing | null> {
   let code = input.code ?? "";
+  let fixesLeft = maxFixes + 1;
   const done: Drawing[] = [];
 
-  async function draw(next: string) {
+  async function draw(next: string): Promise<BetaToolResultContentBlockParam[]> {
     if (typeof next !== "string") throw new Error("The program is missing.");
     // Keep it when it fails too, so Claude can repair it with a small change.
     code = next;
     try {
-      const poster = await drawPoster(next, input.art);
-      done.push({ poster, code: next });
+      done.push({ ...(await drawPoster(next, input.art)), code: next });
     } catch (error) {
       // Claude gets this too, and repairs it: that costs another request.
       console.warn(
@@ -276,14 +274,25 @@ async function askClaude(input: {
       );
       throw error;
     }
-    return "The poster is ready.";
+    const { poster, problems } = done[done.length - 1];
+    const measured =
+      problems.length > 0
+        ? `\nThe app measured these mistakes:\n${problems.map((p) => `- ${p}`).join("\n")}`
+        : "";
+    return [
+      pictureBlock(await smallCopy(poster)),
+      {
+        type: "text",
+        text: `This is the poster now. Look at it closely. Fixes left: ${fixesLeft}.${measured}`,
+      },
+    ];
   }
 
   const tools = [
     betaTool({
       name: "draw_poster",
       description:
-        "Runs a JavaScript program that returns the poster made with the kit.",
+        "Runs a JavaScript program that returns the poster made with the kit, and shows the poster.",
       inputSchema: {
         type: "object",
         properties: {
@@ -298,7 +307,7 @@ async function askClaude(input: {
     betaTool({
       name: "change_drawing",
       description:
-        "Changes parts of the last program and runs it again. For an edit, to fix what looks wrong, or to repair a program that didn't run.",
+        "Changes parts of the last program, runs it again and shows the poster. To fix what looks wrong, or to repair a program that didn't run.",
       inputSchema: {
         type: "object",
         properties: {
@@ -353,24 +362,43 @@ async function askClaude(input: {
       messages: [
         {
           role: "user",
-          content: input.content,
+          // Every fix sends all of this again: from the cache it is much cheaper.
+          content: input.content.map((block, i) =>
+            i === input.content.length - 1
+              ? { ...block, cache_control: { type: "ephemeral" } }
+              : block,
+          ) as BetaContentBlockParam[],
         },
       ],
-      max_iterations: input.requests,
+      max_iterations: maxFixes + 1,
       stream: true,
     },
     { signal: input.signal },
   );
-  for await (const turn of runner) {
-    const { model: used, stop_reason, usage } = await turn.finalMessage();
-    console.info(
-      `Claude (${used}): ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
+  try {
+    for await (const turn of runner) {
+      const { model: used, stop_reason, usage } = await turn.finalMessage();
+      console.info(
+        `Claude (${used}): ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
+      );
+      fixesLeft--;
+      // Draws now, also after the last fix.
+      await runner.generateToolResponse();
+    }
+  } catch (error) {
+    if (done.length === 0) throw error;
+    // Too slow or too busy for another fix: the last version is still good to have.
+    console.warn(
+      "A poster has fewer fixes:",
+      error instanceof Error ? error.message.slice(0, 300) : error,
     );
-    // Draws now. When that worked, nothing is left to ask this Claude.
-    await runner.generateToolResponse();
-    if (done.length > 0) break;
   }
-  return done.at(-1) ?? null;
+  // The one with the fewest mistakes, and the newest of those.
+  return done.reduce<Drawing | null>(
+    (best, next) =>
+      best && best.problems.length < next.problems.length ? best : next,
+    null,
+  );
 }
 
 async function toJpeg(poster: Buffer) {

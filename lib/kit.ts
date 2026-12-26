@@ -8,7 +8,9 @@
  */
 export const kit = String.raw`
 let seed = 12, ids = 0;
-const defs = [], written = [], made = {};
+const defs = [], written = [], placed = [], made = {};
+// Remembers where a part is: lib/overlap.ts looks for text that is covered.
+const mark = (part, svg) => '<g data-mark="' + (placed.push(part) - 1) + '">' + svg + "</g>";
 const rnd = (a, b) => a + ((seed = (seed * 16807) % 2147483647) / 2147483647) * (b - a);
 const pick = (from) => { const all = Array.isArray(from) ? from : [from]; return all[Math.floor(rnd(0, all.length))]; };
 const n1 = (v) => Math.round(v * 10) / 10;
@@ -51,7 +53,7 @@ const metal = (color = "#c0923e") => toned(def("m" + color, (id) => '<linearGrad
 const round = (color) => toned(def("r" + color, (id) => '<radialGradient id="' + id + '" cx=".35" cy=".3" r=".8">' + stops([[0, shade(color, 0.4)], [0.45, shade(color, 0)], [1, shade(color, -0.55)]]) + "</radialGradient>"), color);
 const paint = (color) => (color === "gold" ? metal() : color);
 const shadow = (size = 8) => def("s" + size, (id) => '<filter id="' + id + '" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="' + size * 0.4 + '" dy="' + size + '" stdDeviation="' + size * 0.9 + '" flood-color="#1a0c06" flood-opacity=".42"/></filter>');
-const lifted = (svg, size) => '<g filter="' + shadow(size) + '">' + svg + "</g>";
+const lifted = (svg, size) => (size ? '<g filter="' + shadow(size) + '">' + svg + "</g>" : svg);
 
 // Text
 const faces = {
@@ -112,7 +114,11 @@ function text(value, o) {
       const row = 'x="' + n1(tx) + '" y="' + n1(top + (i * leading + 0.72) * s) + '"', t = r.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</text>";
       return (outline ? "<text " + row + ' fill="none" stroke="' + outline + '" stroke-width="' + outlineWidth * 2 + '" stroke-linejoin="round">' + t : "") + "<text " + row + ' fill="' + paint(color) + '">' + t;
     }).join("") + "</g>";
-  return lift ? lifted(svg, lift) : svg;
+  const boxes = rows.map((r, i) => {
+    const long = wide(r, s);
+    return { x: align === "left" ? x : align === "right" ? x + w - long : x + (w - long) / 2, y: top + i * leading * s, w: long, h: 0.74 * s, rotate, cx: x + w / 2, cy: y + h / 2 };
+  });
+  return mark({ kind: "text", value: words.join(" "), rows: boxes }, lift ? lifted(svg, lift) : svg);
 }
 
 // Backgrounds
@@ -163,38 +169,42 @@ function outline(shape, x, y, w, h, radius = 28) {
   const r = Math.max(0, Math.min(radius, w / 2, h / 2));
   return "M" + (x + r) + " " + y + "h" + (w - 2 * r) + "a" + r + " " + r + " 0 0 1 " + r + " " + r + "v" + (h - 2 * r) + "a" + r + " " + r + " 0 0 1 " + -r + " " + r + "h" + -(w - 2 * r) + "a" + r + " " + r + " 0 0 1 " + -r + " " + -r + "v" + -(h - 2 * r) + "a" + r + " " + r + " 0 0 1 " + r + " " + -r + "Z";
 }
-function photo(number, { x, y, w, h = w, shape = "rect", radius = 28, frame: rim = [["#ffffff", 14]], dots, focus = "xMidYMid", rotate = 0 }) {
+function photo(number, { x, y, w, h = w, shape = "rect", radius = 28, frame: rim = [["#ffffff", 14]], dots, flat = false, cut = false, focus = "xMidYMid", rotate = 0 }) {
   if (![x, y, w, h].every(Number.isFinite)) throw new Error("photo() needs x, y, w and h");
+  const turned = (svg) => (rotate ? '<g transform="rotate(' + rotate + " " + (x + w / 2) + " " + (y + h / 2) + ')">' + svg + "</g>" : svg);
+  if (cut) return mark({ kind: "photo", x, y, w, h, rotate, round: true }, turned(lifted('<image href="PRODUCT_PHOTO_' + number + '_CUT" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" preserveAspectRatio="' + focus + ' meet"/>', flat ? 0 : 12)));
   // One ring may come as [color, width] or as only a color.
   const frame = (Array.isArray(rim) ? (Array.isArray(rim[0]) || !rim.length ? rim : [rim]) : rim ? [[rim, 14]] : []).map(([color, width]) => [color, Number(width) || 14]);
   let out = frame.reduce((sum, f) => sum + f[1], 0), svg = "";
+  const box = { kind: "photo", x: x - out, y: y - out, w: w + out * 2, h: h + out * 2, rotate, round: shape === "circle" };
   const rings = frame.map(([color, width], i) => {
     const d = outline(shape, x - out, y - out, w + out * 2, h + out * 2, radius + out);
     const ring = '<path d="' + d + '" fill="' + paint(color) + '"/>';
     const middle = out - width / 2;
     out -= width;
     const dotted = dots && width >= 14 && i === (frame.length > 1 ? 1 : 0) ? '<path d="' + outline(shape, x - middle, y - middle, w + middle * 2, h + middle * 2, radius + middle) + '" fill="none" stroke="' + dots + '" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 22"/>' : "";
-    return (i ? ring : lifted(ring, 12)) + dotted;
+    return (i ? ring : lifted(ring, flat ? 0 : 12)) + dotted;
   });
   const d = outline(shape, x, y, w, h, radius), clip = def("c" + d, (id) => '<clipPath id="' + id + '"><path d="' + d + '"/></clipPath>');
   svg = rings.join("") + '<g clip-path="' + clip + '"><image href="PRODUCT_PHOTO_' + number + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" preserveAspectRatio="' + focus + ' slice"/></g>';
-  return rotate ? '<g transform="rotate(' + rotate + " " + (x + w / 2) + " " + (y + h / 2) + ')">' + svg + "</g>" : svg;
+  return mark(box, turned(svg));
 }
-function card(x, y, w, h, { fill = "#fffaf0", radius = 32, edge, edgeWidth = 4, inset = 12, opacity = 1 } = {}) {
-  return lifted('<path d="' + outline("rect", x, y, w, h, radius) + '" fill="' + paint(fill) + '" opacity="' + opacity + '"/>', 12) + (edge ? '<path d="' + outline("rect", x + inset, y + inset, w - inset * 2, h - inset * 2, radius - inset) + '" fill="none" stroke="' + paint(edge) + '" stroke-width="' + edgeWidth + '"/>' : "");
+function card(x, y, w, h, { fill = "#fffaf0", radius = 32, edge, edgeWidth = 4, inset = 12, opacity = 1, flat = false } = {}) {
+  return mark({ kind: "card", x, y, w, h }, lifted('<path d="' + outline("rect", x, y, w, h, radius) + '" fill="' + paint(fill) + '" opacity="' + opacity + '"/>', flat ? 0 : 12) + (edge ? '<path d="' + outline("rect", x + inset, y + inset, w - inset * 2, h - inset * 2, radius - inset) + '" fill="none" stroke="' + paint(edge) + '" stroke-width="' + edgeWidth + '"/>' : ""));
 }
-function ribbon(x, y, w, h, color, { edge = "gold", tail = 70 } = {}) {
+function ribbon(x, y, w, h, color, { edge = "gold", tail = 70, label, ...rest } = {}) {
   const dark = shade(color, -0.42), t = y + h * 0.18, b = t + h, c = h / 2;
-  return lifted('<path d="M' + (x - tail) + " " + t + "H" + (x + 48) + "V" + b + "H" + (x - tail) + "l" + tail * 0.5 + " " + -c + "zM" + (x + w + tail) + " " + t + "H" + (x + w - 48) + "V" + b + "H" + (x + w + tail) + "l" + -tail * 0.5 + " " + -c + 'z" fill="' + dark + '"/><path d="M' + x + " " + (y + h) + "l48 " + h * 0.18 + "v" + -h * 0.18 + "zM" + (x + w) + " " + (y + h) + "l-48 " + h * 0.18 + "v" + -h * 0.18 + 'z" fill="' + shade(color, -0.65) + '"/><rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + linear(shade(color, 0.12), shade(color, -0.12)) + '"/>', 8) +
-    '<path d="M' + x + " " + (y + 9) + "h" + w + "M" + x + " " + (y + h - 9) + "h" + w + '" stroke="' + paint(edge === "gold" ? "#d9b560" : edge) + '" stroke-width="3"/>';
+  return mark({ kind: "ribbon", x, y, w, h, tail }, lifted('<path d="M' + (x - tail) + " " + t + "H" + (x + 48) + "V" + b + "H" + (x - tail) + "l" + tail * 0.5 + " " + -c + "zM" + (x + w + tail) + " " + t + "H" + (x + w - 48) + "V" + b + "H" + (x + w + tail) + "l" + -tail * 0.5 + " " + -c + 'z" fill="' + dark + '"/><path d="M' + x + " " + (y + h) + "l48 " + h * 0.18 + "v" + -h * 0.18 + "zM" + (x + w) + " " + (y + h) + "l-48 " + h * 0.18 + "v" + -h * 0.18 + 'z" fill="' + shade(color, -0.65) + '"/><rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + linear(shade(color, 0.12), shade(color, -0.12)) + '"/>', 8) +
+    '<path d="M' + x + " " + (y + 9) + "h" + w + "M" + x + " " + (y + h - 9) + "h" + w + '" stroke="' + paint(edge === "gold" ? "#d9b560" : edge) + '" stroke-width="3"/>') +
+    (label ? text(label, { fill: "#ffffff", lines: 1, ...rest, x: x + 24, y: y + h * 0.18, w: w - 48, h: h * 0.64 }) : "");
 }
-function button(value, { x, y, w, h = 110, fill = "#1f422b", color = "#ffffff", edge = "gold", ...rest }) {
-  return lifted('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + h / 2 + '" fill="' + paint(edge) + '"/><rect x="' + (x + 5) + '" y="' + (y + 5) + '" width="' + (w - 10) + '" height="' + (h - 10) + '" rx="' + (h / 2 - 5) + '" fill="' + linear(shade(fill, 0.14), shade(fill, -0.14)) + '"/>', 10) +
+function button(value, { x, y, w, h = 110, fill = "#1f422b", color = "#ffffff", edge = "gold", flat = false, ...rest }) {
+  return mark({ kind: "button", x, y, w, h }, flat ? '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + h / 2 + '" fill="' + paint(fill) + '"/>' : lifted('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + h / 2 + '" fill="' + paint(edge) + '"/><rect x="' + (x + 5) + '" y="' + (y + 5) + '" width="' + (w - 10) + '" height="' + (h - 10) + '" rx="' + (h / 2 - 5) + '" fill="' + linear(shade(fill, 0.14), shade(fill, -0.14)) + '"/>', 10)) +
     text(value, { x: x + h * 0.45, y: y + h * 0.2, w: w - h * 0.9, h: h * 0.6, fill: color, lines: 1, size: h * 0.46, ...rest });
 }
 function burst(x, y, r, color, { points = 18, depth = 0.86, edge, rotate = 0 } = {}) {
   const shape = (q) => line(Array.from({ length: points * 2 }, (_, i) => at(x, y, rotate + (i * 180) / points, i % 2 ? q * depth : q))) + "Z";
-  return lifted('<path d="' + shape(r) + '" fill="' + paint(edge ?? color) + '" stroke-linejoin="round"/>' + (edge ? '<path d="' + shape(r - 10) + '" fill="' + color + '"/>' : ""), 8);
+  return mark({ kind: "burst", x: x - r, y: y - r, w: r * 2, h: r * 2, round: true }, lifted('<path d="' + shape(r) + '" fill="' + paint(edge ?? color) + '" stroke-linejoin="round"/>' + (edge ? '<path d="' + shape(r - 10) + '" fill="' + color + '"/>' : ""), 8));
 }
 function divider(x, y, w, color = "#a97f33") {
   const s = w / 2;
