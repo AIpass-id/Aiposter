@@ -1,8 +1,1 @@
-export const steps = [
-  "Image",
-  "Product",
-  "Style",
-  "Detail",
-  "Logo",
-  "Finish",
-] as const;
+export const steps = ["Image", "Product", "Style", "Logo", "Finish"] as const;

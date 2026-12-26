@@ -8,15 +8,21 @@ export default function StepFinish({
   goTo,
 }: StepProps & { goTo: (step: number) => void }) {
   const theme = choices.themeMode === "Preset" ? choices.theme : "Custom";
+  const names = choices.products.map((p) => p.name.trim()).filter(Boolean);
   const rows = [
-    { name: "Product", value: `${choices.product}, ${choices.type}`, step: 1 },
+    {
+      name: choices.products.length > 1 ? "Products" : "Product",
+      value: names.join(", ") || "None",
+      step: 0,
+    },
+    { name: "Type", value: `${choices.product}, ${choices.type}`, step: 1 },
     { name: "Event", value: choices.event, step: 2 },
     { name: "Style", value: theme, step: 2 },
-    { name: "Headline", value: choices.headline || "None", step: 3 },
+    { name: "Headline", value: choices.headline || "None", step: 0 },
     {
       name: "Logo",
       value: choices.showLogo && choices.logo ? choices.logoPosition : "None",
-      step: 4,
+      step: 3,
     },
   ];
 

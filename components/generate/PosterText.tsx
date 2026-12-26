@@ -1,27 +1,28 @@
-"use client";
-
 import { useState } from "react";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Input from "@/components/ui/Input";
-import Title from "@/components/ui/Title";
 import { events } from "@/data/events";
 import type { StepProps } from "@/hooks/usePosterForm";
 import AddNotePopup from "./AddNotePopup";
 
-export default function StepDetail({ choices, change }: StepProps) {
+/** The text that is about the whole poster, not about one product. */
+export default function PosterText({ choices, change }: StepProps) {
   const [open, setOpen] = useState(false);
   const ideas = events.find((e) => e.name === choices.event)?.ideas ?? [];
 
   return (
     <>
-      <Title
-        title="Write the poster text"
-        text="Short words are easier to read on a poster."
-      />
+      <div className="mt-2">
+        <h3 className="text-lg leading-tight font-bold">Poster text</h3>
+        <p className="mt-1 text-sm text-soft">
+          Optional. Short words are easier to read.
+        </p>
+      </div>
       <Input
         label="Headline"
-        placeholder="Klepon Pandan"
+        placeholder="Special Promo"
+        maxLength={100}
         value={choices.headline}
         onValue={(headline) => change({ headline })}
       />
@@ -40,22 +41,18 @@ export default function StepDetail({ choices, change }: StepProps) {
           </Chip>
         ))}
       </div>
-      <Input
-        label="Tagline"
-        placeholder="Fresh every morning"
-        value={choices.tagline}
-        onValue={(tagline) => change({ tagline })}
-      />
-      <div className="grid grid-cols-2 gap-3 lg:gap-[1.125rem]">
+      <div className="grid gap-4 lg:grid-cols-2 lg:gap-[1.125rem]">
         <Input
-          label="Price"
-          placeholder="Rp 15.000"
-          value={choices.price}
-          onValue={(price) => change({ price })}
+          label="Tagline"
+          placeholder="Fresh every morning"
+          maxLength={200}
+          value={choices.tagline}
+          onValue={(tagline) => change({ tagline })}
         />
         <Input
           label="Button CTA"
           placeholder="Order Now"
+          maxLength={40}
           value={choices.buttonText}
           onValue={(buttonText) => change({ buttonText })}
         />

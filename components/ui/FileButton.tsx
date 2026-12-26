@@ -5,11 +5,13 @@ import Button from "./Button";
 
 export default function FileButton({
   accept,
-  onFile,
+  multiple = false,
+  onFiles,
   children,
 }: {
   accept: string;
-  onFile: (file: File) => void;
+  multiple?: boolean;
+  onFiles: (files: File[]) => void;
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -22,10 +24,11 @@ export default function FileButton({
         id={id}
         type="file"
         accept={accept}
+        multiple={multiple}
         hidden
         onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) onFile(file);
+          const files = [...(e.target.files ?? [])];
+          if (files.length > 0) onFiles(files);
           e.target.value = "";
         }}
       />

@@ -1,5 +1,5 @@
 /**
- * One event per poster. "ideas" are headline suggestions in Detail, "look" is
+ * One event per poster. "ideas" are headline suggestions in Image, "look" is
  * the decoration and mood the AI gets.
  */
 export const events: { name: string; ideas: string[]; look?: string }[] = [

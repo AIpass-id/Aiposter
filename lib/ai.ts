@@ -3,9 +3,16 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import sharp from "sharp";
 import { renderPoster, runDrawing } from "@/lib/draw";
-import { buildPrompt, logoSize, logoSpot, systemPrompt } from "@/lib/prompt";
+import {
+  buildPrompt,
+  logoSize,
+  logoSpot,
+  photoMark,
+  systemPrompt,
+} from "@/lib/prompt";
 import type { SavedChoices } from "@/types";
 
+const model = "claude-opus-5-6";
 /** Drawing once and fixing twice. Higher is nicer, slower and costs more. */
 const maxDrawings = 3;
 /** Claude stops here, so there is time left to finish (see maxDuration). */
@@ -25,6 +32,23 @@ export async function isPicture(file: File) {
   );
 }
 
+/** Asks Claude something free, to see if the key works and has credit. */
+export async function isClaudeReady() {
+  try {
+    await new Anthropic().messages.countTokens(
+      { model, messages: [{ role: "user", content: "Hi" }] },
+      { timeout: 10_000, maxRetries: 1 },
+    );
+    return true;
+  } catch (error) {
+    console.error(
+      "Claude can't be used:",
+      error instanceof Error ? error.message : error,
+    );
+    return false;
+  }
+}
+
 const toDataUrl = (picture: Buffer, type: string) =>
   `data:image/${type};base64,${picture.toString("base64")}`;
 
@@ -35,16 +59,22 @@ const toDataUrl = (picture: Buffer, type: string) =>
  */
 export async function makePosters(input: {
   choices: SavedChoices;
-  photo: File;
+  /** In the same order as choices.products. */
+  photos: File[];
   logo: File | null;
 }) {
   const { choices } = input;
-  const photo = await sharp(await input.photo.arrayBuffer())
-    .rotate()
-    .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
-    .flatten({ background: "#fff" })
-    .jpeg({ quality: 90 })
-    .toBuffer({ resolveWithObject: true });
+  const size = input.photos.length > 1 ? 1200 : 1600;
+  const photos = await Promise.all(
+    input.photos.map(async (photo) =>
+      sharp(await photo.arrayBuffer())
+        .rotate()
+        .resize(size, size, { fit: "inside", withoutEnlargement: true })
+        .flatten({ background: "#fff" })
+        .jpeg({ quality: 90 })
+        .toBuffer({ resolveWithObject: true }),
+    ),
+  );
   const logo = input.logo && (await logoCode(input.logo, choices));
 
   const signal = AbortSignal.timeout(maxTime);
@@ -53,10 +83,10 @@ export async function makePosters(input: {
       makePoster({
         prompt: buildPrompt(
           { ...choices, showLogo: logo !== null },
-          photo.info,
+          photos.map((photo) => photo.info),
           variation,
         ),
-        photo: photo.data,
+        photos: photos.map((photo) => photo.data),
         logo: logo ?? "",
         signal,
       }),
@@ -84,11 +114,11 @@ async function logoCode(file: File, choices: SavedChoices) {
 
 async function makePoster(input: {
   prompt: string;
-  photo: Buffer;
+  photos: Buffer[];
   logo: string;
   signal: AbortSignal;
 }) {
-  const photo = toDataUrl(input.photo, "jpeg");
+  const photos = input.photos.map((photo) => toDataUrl(photo, "jpeg"));
   let code = "";
   let drawings = 0;
   /** The newest drawing that worked. */
@@ -98,9 +128,9 @@ async function makePoster(input: {
     if (drawings >= maxDrawings) return "No drawings left. Reply with: done.";
     // Keep it when it fails too, so Claude can repair it with a small change.
     code = next;
-    const drawn = await runDrawing(next);
+    const drawn = await runDrawing(next, photos.length);
     const preview = await sharp(
-      await renderPoster(drawn, { photo, logo: input.logo, width: 720 }),
+      await renderPoster(drawn, { photos, logo: input.logo, width: 720 }),
     )
       .jpeg({ quality: 85 })
       .toBuffer();
@@ -184,7 +214,7 @@ async function makePoster(input: {
   try {
     const runner = new Anthropic().beta.messages.toolRunner(
       {
-        model: "claude-opus-5-6",
+        model,
         max_tokens: 32000,
         output_config: { effort: "medium" },
         // When Claude's safety check declines by mistake, another model tries.
@@ -199,14 +229,17 @@ async function makePoster(input: {
           {
             role: "user",
             content: [
-              {
-                type: "image",
-                source: {
-                  type: "base64",
-                  media_type: "image/jpeg",
-                  data: input.photo.toString("base64"),
+              ...input.photos.flatMap((photo, i) => [
+                { type: "text" as const, text: `${photoMark(i)}:` },
+                {
+                  type: "image" as const,
+                  source: {
+                    type: "base64" as const,
+                    media_type: "image/jpeg" as const,
+                    data: photo.toString("base64"),
+                  },
                 },
-              },
+              ]),
               { type: "text", text: input.prompt },
             ],
           },
@@ -230,7 +263,7 @@ async function makePoster(input: {
   }
   if (!svg) throw new Error("Claude didn't finish a drawing.");
 
-  const poster = await renderPoster(svg, { photo, logo: input.logo, width: 1080 });
+  const poster = await renderPoster(svg, { photos, logo: input.logo, width: 1080 });
   return toDataUrl(await toJpeg(poster), "jpeg");
 }
 

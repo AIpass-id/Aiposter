@@ -83,6 +83,7 @@ function PremiumKey({ account }: { account: Account | null }) {
 export default function AccountDropdown() {
   const account = useAccount();
   const [open, setOpen] = useState(false);
+  const [register, setRegister] = useState(false);
 
   return (
     <div
@@ -157,13 +158,21 @@ export default function AccountDropdown() {
             ) : (
               <>
                 <div className="border-b border-line px-3 pt-1.5 pb-2">
-                  <p className="text-lg leading-tight font-bold">Login</p>
+                  <p className="text-lg leading-tight font-bold">
+                    {register ? "Register" : "Login"}
+                  </p>
                   <p className="mt-0.5 text-[0.8125rem] text-soft">
-                    Log in to use our services
+                    {register
+                      ? "Create your free account"
+                      : "Log in to use our services"}
                   </p>
                 </div>
                 <div className="px-3 pt-2 pb-3">
-                  <LoginForm compact />
+                  <LoginForm
+                    compact
+                    register={register}
+                    onSwitch={() => setRegister(!register)}
+                  />
                 </div>
                 <div className="border-t border-line pt-1">
                   <PremiumKey account={null} />

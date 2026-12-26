@@ -1,4 +1,4 @@
-import { isPicture, makePosters } from "@/lib/ai";
+import { isClaudeReady, isPicture, makePosters } from "@/lib/ai";
 import { readChoices } from "@/lib/choices";
 import { fail, notLoggedIn, notSetUp, reply } from "@/lib/reply";
 import { getSupabase, getUser } from "@/lib/supabase/server";
@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   if (!(await getUser(supabase))) return notLoggedIn();
 
   const form = await request.formData().catch(() => null);
-  const photo = form?.get("photo");
+  const photos = form?.getAll("photo") ?? [];
   const logo = form?.get("logo");
   const posterId = form?.get("posterId");
   let input: unknown = null;
@@ -28,20 +28,32 @@ export async function POST(request: Request) {
   }
   const choices = readChoices(input);
   if (!choices) return fail("Some choices are missing.", 400);
-  if (!(photo instanceof File) || !photo.type.startsWith("image/")) {
-    return fail("Add a product photo first.", 400);
-  }
-  if (photo.size + (logo instanceof File ? logo.size : 0) > 4 * 1024 * 1024) {
-    return fail("The photo is too large.", 413);
-  }
   if (
-    !(await isPicture(photo)) ||
-    (logo instanceof File && !(await isPicture(logo)))
+    photos.length !== choices.products.length ||
+    !photos.every((p) => p instanceof File && p.type.startsWith("image/"))
   ) {
+    return fail("Add a photo for each product first.", 400);
+  }
+  if (choices.products.some((p) => !p.name)) {
+    return fail("Add a name for each product first.", 400);
+  }
+  const files = [...photos, logo].filter((file) => file instanceof File);
+  if (files.reduce((sum, file) => sum + file.size, 0) > 4 * 1024 * 1024) {
+    return fail("The photos are too large together. Use smaller ones.", 413);
+  }
+  if ((await Promise.all(files.map(isPicture))).includes(false)) {
     return fail("Use a normal JPG or PNG picture.", 400);
   }
   if (!process.env.ANTHROPIC_API_KEY) {
     return fail("The poster AI isn't set up yet.", 503);
+  }
+
+  // Before counting, so a wrong key or no credit doesn't use up someone's daily limit.
+  if (!(await isClaudeReady())) {
+    return fail(
+      "The poster AI isn't connected right now. This didn't use your daily limit.",
+      503,
+    );
   }
 
   // The limits are in supabase/schema.sql. Failed tries count too: they cost.
@@ -63,7 +75,7 @@ export async function POST(request: Request) {
   try {
     images = await makePosters({
       choices,
-      photo,
+      photos: photos.filter((file) => file instanceof File),
       logo: choices.showLogo && logo instanceof File ? logo : null,
     });
   } catch (error) {

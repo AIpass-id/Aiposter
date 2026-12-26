@@ -22,7 +22,8 @@ function open() {
 
 export const posterKey = (versionId: string, index: number) =>
   `${versionId}/${index}`;
-export const photoKey = (versionId: string) => `${versionId}/photo`;
+export const photoKey = (versionId: string, index: number) =>
+  index === 0 ? `${versionId}/photo` : `${versionId}/photo/${index}`;
 
 export async function saveImage(key: string, blob: Blob) {
   // Show it now, also when the browser can't store it.
@@ -56,11 +57,11 @@ async function read(key: string) {
   return blob ? URL.createObjectURL(blob) : null;
 }
 
-/** Makes a photo small enough to send (Vercel allows 4.5 MB). */
-export async function shrinkPhoto(link: string) {
+/** Makes a photo small enough to send. "size" is the longest side. */
+export async function shrinkPhoto(link: string, size: number) {
   const blob = await (await fetch(link)).blob();
   const picture = await createImageBitmap(blob);
-  const scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
+  const scale = Math.min(1, size / Math.max(picture.width, picture.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(picture.width * scale);
   canvas.height = Math.round(picture.height * scale);

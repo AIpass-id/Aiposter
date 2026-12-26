@@ -44,7 +44,10 @@ export default function StepLogo({ choices, change }: StepProps) {
             {logo && (
               <PosterImage src={logo} label="Your logo" className="mr-2 size-11 rounded-lg" />
             )}
-            <FileButton accept="image/png,image/svg+xml" onFile={setLogo}>
+            <FileButton
+              accept="image/png,image/svg+xml"
+              onFiles={([file]) => setLogo(file)}
+            >
               {logo ? "Replace logo" : "Upload logo"}
             </FileButton>
             {logo && (

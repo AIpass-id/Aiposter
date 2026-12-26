@@ -8,7 +8,6 @@ import { steps } from "@/data/steps";
 import { usePosterForm } from "@/hooks/usePosterForm";
 import OpenPoster from "./OpenPoster";
 import Result from "./Result";
-import StepDetail from "./StepDetail";
 import StepFinish from "./StepFinish";
 import StepImage from "./StepImage";
 import StepList from "./StepList";
@@ -16,7 +15,7 @@ import StepLogo from "./StepLogo";
 import StepProduct from "./StepProduct";
 import StepStyle from "./StepStyle";
 
-/** The Generate page: 6 steps on the left, the result on the right. */
+/** The Generate page: 5 steps on the left, the result on the right. */
 export default function PosterForm() {
   const form = usePosterForm();
   const { choices, change, step, goTo } = form;
@@ -36,15 +35,12 @@ export default function PosterForm() {
           {step === 0 && <StepImage choices={choices} change={change} />}
           {step === 1 && <StepProduct choices={choices} change={change} />}
           {step === 2 && <StepStyle choices={choices} change={change} />}
-          {step === 3 && <StepDetail choices={choices} change={change} />}
-          {step === 4 && <StepLogo choices={choices} change={change} />}
-          {step === 5 && (
+          {step === 3 && <StepLogo choices={choices} change={change} />}
+          {step === 4 && (
             <StepFinish choices={choices} change={change} goTo={goTo} />
           )}
-          {last && !choices.photo && (
-            <p className="text-sm text-accent-dark">
-              Add a product photo first to generate your poster.
-            </p>
+          {last && form.missing && (
+            <p className="text-sm text-accent-dark">{form.missing}</p>
           )}
           <p role="status" className="text-sm text-accent-dark empty:hidden">
             {form.message}
@@ -62,7 +58,7 @@ export default function PosterForm() {
           )}
           {last ? (
             <Button
-              disabled={!choices.photo || form.busy}
+              disabled={form.missing !== null || form.busy}
               onClick={form.generate}
               className="max-lg:flex-1 lg:min-w-[10.4rem]"
             >

@@ -61,8 +61,19 @@ export type LogoPosition =
   | "Bottom left"
   | "Bottom right";
 
+/** One product on the poster. */
+export type SavedProduct = { name: string; price: string; description: string };
+
+export type FormProduct = SavedProduct & {
+  id: string;
+  /** Link to a file in this browser. */
+  photo: string | null;
+};
+
 /** The choices that are sent to the server and saved with each version. */
 export type SavedChoices = {
+  /** In the same order as the photos. */
+  products: SavedProduct[];
   product: string;
   type: string;
   event: string;
@@ -72,7 +83,6 @@ export type SavedChoices = {
   extras: string[];
   headline: string;
   tagline: string;
-  price: string;
   buttonText: string;
   showLogo: boolean;
   logoPosition: LogoPosition;
@@ -80,9 +90,9 @@ export type SavedChoices = {
   count: 1 | 4;
 };
 
-export type PosterChoices = SavedChoices & {
-  /** Links to files in this browser. */
-  photo: string | null;
+export type PosterChoices = Omit<SavedChoices, "products"> & {
+  products: FormProduct[];
+  /** Link to a file in this browser. */
   logo: string | null;
   noteTitle: string | null;
 };

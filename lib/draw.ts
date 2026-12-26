@@ -13,7 +13,7 @@ import { photoMark } from "@/lib/prompt";
  * sandbox (QuickJS): no files, no network, no keys, and it is stopped when it
  * takes too long. The messages of the errors go back to Claude.
  */
-export async function runDrawing(code: string) {
+export async function runDrawing(code: string, photoCount: number) {
   // A new sandbox each time, so a crash can't reach another drawing.
   const runtime = (await newQuickJSWASMModule()).newRuntime();
   runtime.setMemoryLimit(64 * 1024 * 1024);
@@ -32,7 +32,7 @@ export async function runDrawing(code: string) {
     if (typeof svg !== "string") {
       throw new Error("The program has to return the SVG as a string.");
     }
-    return checkSvg(svg.trim());
+    return checkSvg(svg.trim(), photoCount);
   } finally {
     try {
       context.dispose();
@@ -44,7 +44,7 @@ export async function runDrawing(code: string) {
 }
 
 /** The renderer can open files on the server, so only our own links may stay. */
-function checkSvg(svg: string) {
+function checkSvg(svg: string, photoCount: number) {
   if (svg.length > 3_000_000) {
     throw new Error("The SVG is larger than 3 MB. Use fewer shapes.");
   }
@@ -61,15 +61,18 @@ function checkSvg(svg: string) {
   // Every "href" has to be a complete, plain attribute that we can check.
   const links = [...svg.matchAll(/\bhref\s*=\s*(["'])(.*?)\1/g)].map((m) => m[2]);
   const mentions = svg.match(/\bhref\b/gi)?.length ?? 0;
-  const photos = links.filter((link) => link === photoMark).length;
+  const marks = Array.from({ length: photoCount }, (_, i) => photoMark(i));
   if (
     links.length !== mentions ||
-    links.some((link) => link !== photoMark && !/^#[\w-]+$/.test(link))
+    links.some((link) => !marks.includes(link) && !/^#[\w-]+$/.test(link))
   ) {
-    throw new Error(`Only links to "#id" and "${photoMark}" are allowed.`);
+    throw new Error(`Only links to "#id" and "${marks.join('", "')}" are allowed.`);
   }
-  if (photos !== 1) {
-    throw new Error(`Place ${photoMark} exactly once. It is there ${photos} times.`);
+  for (const mark of marks) {
+    const times = links.filter((link) => link === mark).length;
+    if (times !== 1) {
+      throw new Error(`Place ${mark} exactly once. It is there ${times} times.`);
+    }
   }
   return svg;
 }
@@ -98,12 +101,12 @@ function getFonts() {
 /** Turns the SVG into a PNG. "logo" is SVG code that goes on top. */
 export async function renderPoster(
   svg: string,
-  { photo, logo, width }: { photo: string; logo: string; width: number },
+  { photos, logo, width }: { photos: string[]; logo: string; width: number },
 ) {
   const end = svg.lastIndexOf("</svg>");
   const complete = (svg.slice(0, end) + logo + "</svg>").replace(
-    new RegExp(`\\bhref\\s*=\\s*(["'])${photoMark}\\1`),
-    () => `href="${photo}"`,
+    /\bhref\s*=\s*(["'])PRODUCT_PHOTO_(\d)\1/g,
+    (_, _quote, number) => `href="${photos[number - 1]}"`,
   );
   const picture = await renderAsync(complete, {
     fitTo: { mode: "width", value: width },
