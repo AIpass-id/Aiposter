@@ -4,7 +4,7 @@ import { useAccount } from "@/hooks/useAccount";
 import { finishMaking, startMaking, useMaking } from "@/hooks/useMaking";
 import { events } from "@/data/events";
 import { products } from "@/data/products";
-import { sizes } from "@/data/sizes";
+import { formatSize, sizes } from "@/data/sizes";
 import { steps } from "@/data/steps";
 import { api, messageOf } from "@/lib/api";
 import {
@@ -104,13 +104,13 @@ export function usePosterForm() {
   /** Keeps the pictures in this browser and shows them. Returns a problem or "". */
   async function show(made: Generated, sent: FormData, note?: string) {
     let problem = "";
+    const saved = JSON.parse(String(sent.get("choices")));
     try {
       for (const [i, photo] of sent.getAll("photo").entries()) {
         await saveImage(photoKey(made.versionId, i), photo as File);
       }
       const logo = sent.get("logo");
       if (logo) await saveImage(logoKey(made.versionId), logo as File);
-      const saved = JSON.parse(String(sent.get("choices")));
       for (const [i, image] of made.images.entries()) {
         await saveImage(posterKey(made.versionId, i), await readBlob(image));
         const source: Source = { code: made.codes[i], choices: saved };
@@ -135,6 +135,7 @@ export function usePosterForm() {
         note: note ?? (number === 1 ? "First posters" : "Generated again"),
         createdAt: new Date().toISOString(),
         imageCount: made.images.length,
+        size: formatSize(saved),
       },
       ...versions,
     ]);

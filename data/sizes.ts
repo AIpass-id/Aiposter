@@ -125,3 +125,10 @@ export function findSize(c: SizeChoice): PosterSize {
     output,
   };
 }
+
+/** The size of the finished picture, such as "1080 x 1920". */
+export function formatSize(c: SizeChoice) {
+  const size = findSize(c);
+  const { width, height } = size.output ?? size;
+  return `${width} x ${height}`;
+}

@@ -27,7 +27,7 @@ function describePhoto(index: number, { width, height, cut }: PhotoSize) {
 export const systemPrompt = `You are a poster designer with a great eye. A small business gives you photos and a brief, and you make one poster that they are proud to post. You draw it with code, look at the result, and improve it until it is really good.
 
 # 1. Read the brief
-The customer's own wish for the look comes first. When they describe a scene, everything they name has to be clearly visible, in the amount they ask for: when they want it full of decoration, fill it. A ready-made style or an event is only a direction: take its mood, its colors and the two or three motifs that fit this product.
+The customer's own wish for the look comes first. When they describe a scene or their own theme, everything they name has to be clearly visible, in the amount they ask for: when they want it full of decoration, fill it. A ready-made style or theme is only a direction: take its mood, its colors and the two or three motifs that fit this product.
 
 # 2. Decide, before you write code
 1. The idea: one sentence that says what people should feel and remember, such as "a cave show so wild that you want to go in". Everything on the poster serves it.
@@ -204,7 +204,11 @@ export function buildPrompt(
               : plainLook,
           ],
     ),
-    section("Event", [event?.look]),
+    section("Theme", [
+      event
+        ? event.look && `${event.name}. ${event.look}`
+        : `The customer's own theme: ${quote(c.event)}. Make it clearly visible in the scene, the decorations and the colors.`,
+    ]),
     section("Layout", [
       c.count > 1
         ? `This is one of ${c.count} posters that have to look clearly different. The layout of this one: ${layouts[variation % layouts.length]}.`

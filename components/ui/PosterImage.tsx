@@ -4,10 +4,13 @@ import Image from "next/image";
 export default function PosterImage({
   src,
   label,
+  empty = label,
   className = "",
 }: {
   src: string | null;
   label?: string;
+  /** Shown instead of the label while there is no picture. */
+  empty?: string;
   className?: string;
 }) {
   return (
@@ -24,7 +27,7 @@ export default function PosterImage({
           className="animate-fade object-cover"
         />
       ) : (
-        label
+        empty
       )}
     </span>
   );

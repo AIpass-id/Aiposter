@@ -72,6 +72,7 @@ export default function PosterGrid({
                       <SavedImage
                         imageKey={posterKey(poster.versions[0].id, 0)}
                         label="Poster"
+                        empty={poster.versions[0].size}
                         className={`h-[12.25rem] rounded-xl lg:h-[7.75rem] ${
                           active ? "ring-accent ring-offset-2 lg:ring-2" : ""
                         }`}

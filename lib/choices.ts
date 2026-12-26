@@ -1,11 +1,10 @@
-import { events } from "@/data/events";
+import { readEvent } from "@/data/events";
 import { positions } from "@/data/options";
 import { products } from "@/data/products";
 import { custom, findSizeProblem, sizes } from "@/data/sizes";
 import { maxProducts } from "@/lib/products";
 import type { SavedChoices, SavedProduct } from "@/types";
 
-const eventNames = events.map((e) => e.name);
 const sizeNames = [...sizes.map((s) => s.name), custom];
 
 function text(value: unknown, max: number) {
@@ -35,7 +34,7 @@ export function readChoices(input: unknown): SavedChoices | null {
   const c = input as Record<string, unknown>;
   const items = readProducts(c);
   const product = products.find((p) => p.name === c.product);
-  const event = oneOf(c.event, eventNames);
+  const event = readEvent(text(c.event, 60));
   // A product without themes has an empty theme, and is always "Custom".
   const themes: string[] = product?.themes.length ? product.themes : [""];
   const theme = oneOf(c.theme, themes);

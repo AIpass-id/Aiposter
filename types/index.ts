@@ -14,6 +14,8 @@ export type Version = {
   note: string;
   createdAt: string;
   imageCount: number;
+  /** Of the finished pictures, such as "1080 x 1920". */
+  size: string;
 };
 
 export type Poster = {
@@ -83,7 +85,9 @@ export type SavedChoices = SizeChoice & {
   otherProduct: string;
   /** One from data/products.ts, or typed. */
   type: string;
+  /** Shown as "Theme". One from data/events.ts, or typed. */
   event: string;
+  /** Shown as "Style", like "theme". */
   themeMode: "Preset" | "Custom";
   theme: string;
   scene: string;

@@ -1,7 +1,9 @@
+import { readEvent } from "@/data/events";
+import { formatSize } from "@/data/sizes";
 import type { Poster } from "@/types";
 
 export const posterColumns =
-  "id, name, product, type, event, theme, updated_at, versions(id, number, note, image_count, created_at, edit:choices->>edit)";
+  "id, name, product, type, event, theme, updated_at, versions(id, number, note, image_count, created_at, edit:choices->>edit, size:choices->>size, customWidth:choices->>customWidth, customHeight:choices->>customHeight)";
 
 type Row = {
   id: string;
@@ -19,6 +21,10 @@ type Row = {
     created_at: string;
     /** What the customer asked to change. */
     edit: string | null;
+    /** Empty for posters from before there were sizes. */
+    size: string | null;
+    customWidth: string | null;
+    customHeight: string | null;
   }[];
 };
 
@@ -29,7 +35,7 @@ export function toPoster(row: Row): Poster {
     name: row.name,
     product: row.product,
     type: row.type,
-    event: row.event,
+    event: readEvent(row.event),
     theme: row.theme,
     updatedAt: row.updated_at,
     versions: row.versions
@@ -40,6 +46,11 @@ export function toPoster(row: Row): Poster {
         note: v.edit ? `Edited: ${v.edit}` : v.note,
         createdAt: v.created_at,
         imageCount: v.image_count,
+        size: formatSize({
+          size: v.size ?? "",
+          customWidth: v.customWidth ?? "",
+          customHeight: v.customHeight ?? "",
+        }),
       })),
   };
 }

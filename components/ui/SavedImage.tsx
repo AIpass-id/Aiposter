@@ -10,6 +10,7 @@ export default function SavedImage({
 }: {
   imageKey: string;
   label?: string;
+  empty?: string;
   className?: string;
 }) {
   return <PosterImage src={useImage(imageKey)} {...props} />;

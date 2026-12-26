@@ -22,6 +22,7 @@ export function findMissing(choices: PosterChoices) {
       return `${who} needs ${needs.join(" and ")} first.`;
     }
   }
+  if (!choices.event.trim()) return "Write your theme first.";
   return findMissingType(choices) ?? findSizeProblem(choices);
 }
 

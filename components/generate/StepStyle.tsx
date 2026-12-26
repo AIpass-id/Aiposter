@@ -1,4 +1,5 @@
-import Chip from "@/components/ui/Chip";
+import { useState } from "react";
+import Icon from "@/components/ui/Icon";
 import Input from "@/components/ui/Input";
 import PosterImage from "@/components/ui/PosterImage";
 import Switch from "@/components/ui/Switch";
@@ -8,11 +9,17 @@ import { products } from "@/data/products";
 import { themes } from "@/data/themes";
 import type { StepProps } from "@/hooks/usePosterForm";
 
+const other = "Other";
+
 export default function StepStyle({ choices, change }: StepProps) {
   const names = products.find((p) => p.name === choices.product)?.themes ?? [];
   const productThemes = names.flatMap((name) =>
     themes.filter((t) => t.name === name),
   );
+
+  const isKnown = events.some((e) => e.name === choices.event);
+  /** Kept apart, so typing "Eid" doesn't pick that button. */
+  const [typing, setTyping] = useState(!isKnown);
 
   return (
     <>
@@ -20,35 +27,60 @@ export default function StepStyle({ choices, change }: StepProps) {
         title="Choose the style"
         text={
           productThemes.length > 0
-            ? "Pick an event if there is one, then the theme."
-            : "Pick an event if there is one, then describe the scene."
+            ? "Pick a theme if there is one, then the style."
+            : "Pick a theme if there is one, then describe the scene."
         }
       />
       <div>
-        <h3 className="mb-2 text-sm font-semibold">Event</h3>
-        <div className="scroll-row flex gap-2 max-lg:-mx-4 max-lg:overflow-x-auto max-lg:px-4 lg:flex-wrap">
-          {events.map(({ name }) => (
-            <Chip
-              key={name}
-              selected={choices.event === name}
-              onClick={() => change({ event: name })}
-            >
-              {name}
-            </Chip>
-          ))}
+        <h3 className="mb-2 text-sm font-semibold">Theme</h3>
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-[repeat(auto-fill,minmax(6.25rem,1fr))]">
+          {[...events, { name: other, icon: "pencil" as const }].map(({ name, icon }) => {
+            const selected = typing ? name === other : name === choices.event;
+            return (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => {
+                  if (selected) return;
+                  setTyping(name === other);
+                  change({ event: name === other ? "" : name });
+                }}
+                className={`flex h-11 items-center gap-2.5 rounded-xl border-[1.5px] px-3 text-left text-[0.8125rem] font-medium transition active:scale-[0.97] lg:h-[4.75rem] lg:flex-col lg:justify-center lg:gap-2 lg:px-1 lg:text-center ${
+                  selected
+                    ? "border-accent bg-tint text-accent-dark"
+                    : "border-transparent bg-page hover:bg-tab"
+                }`}
+              >
+                <Icon name={icon} className="size-5" />
+                {name}
+              </button>
+            );
+          })}
         </div>
+        {typing && (
+          <Input
+            label="Your theme"
+            placeholder="ex: Grand opening"
+            maxLength={60}
+            autoFocus
+            value={choices.event}
+            onValue={(event) => change({ event })}
+            className="mt-3 animate-rise"
+          />
+        )}
       </div>
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Theme</h3>
-        {productThemes.length > 0 && (
+      {productThemes.length > 0 && (
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold">Style</h3>
           <Switch
-            label="Theme"
+            label="Style"
             options={["Preset", "Custom"] as const}
             value={choices.themeMode}
             onChange={(themeMode) => change({ themeMode })}
           />
-        )}
-      </div>
+        </div>
+      )}
       {choices.themeMode === "Preset" ? (
         <div className="grid grid-cols-3 gap-3 lg:gap-x-[1.125rem]">
           {productThemes.map(({ name, image }) => {

@@ -26,7 +26,7 @@ export default function StepFinish({
       step: 0,
     },
     { name: "Type", value: type.join(", ") || "None", step: 1 },
-    { name: "Event", value: choices.event, step: 2 },
+    { name: "Theme", value: choices.event.trim() || "None", step: 2 },
     { name: "Style", value: theme, step: 2 },
     { name: "Headline", value: choices.headline || "None", step: 0 },
     {

@@ -18,6 +18,7 @@ export default function PosterPicker({
       <SavedImage
         imageKey={posterKey(version.id, picked)}
         label={many ? `Poster ${picked + 1}` : "Your poster"}
+        empty={version.size}
         className="flex-1 rounded-xl [&_img]:object-contain"
       />
       {many && (
