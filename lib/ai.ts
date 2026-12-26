@@ -196,9 +196,19 @@ async function makePoster(input: {
   let poster: Buffer | null = null;
 
   async function draw(next: string) {
+    if (typeof next !== "string") throw new Error("The program is missing.");
     // Keep it when it fails too, so Claude can repair it with a small change.
     code = next;
-    poster = await drawPoster(next, input.photos, input.logo);
+    try {
+      poster = await drawPoster(next, input.photos, input.logo);
+    } catch (error) {
+      // Claude gets this too, and repairs it: that costs another request.
+      console.warn(
+        "A drawing failed:",
+        error instanceof Error ? error.message.slice(0, 300) : error,
+      );
+      throw error;
+    }
     return "The poster is ready.";
   }
 
@@ -250,6 +260,7 @@ async function makePoster(input: {
         for (const { find, replace } of args.changes) {
           const parts = next.split(find);
           if (!find || parts.length !== 2) {
+            console.warn("A change didn't fit the program.");
             throw new Error(
               `Nothing was changed. This text is in the program ${parts.length - 1} times instead of once: ${find}`,
             );

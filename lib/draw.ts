@@ -21,6 +21,9 @@ type PlacedText = {
   size: number;
 };
 
+/** In milliseconds. A busy server needs more time than a laptop. */
+const maxDrawingTime = 6000;
+
 /**
  * Runs the drawing program that Claude wrote, after our kit of drawing tools,
  * and returns its SVG and the texts the kit placed. It runs in a
@@ -37,15 +40,16 @@ export async function runDrawing(
   const runtime = (await newQuickJSWASMModule()).newRuntime();
   runtime.setMemoryLimit(64 * 1024 * 1024);
   runtime.setMaxStackSize(512 * 1024);
-  runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + 3000));
+  runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + maxDrawingTime));
   const context = runtime.newContext();
   try {
     const result = context.evalCode(`(function () {
 const colors = ${JSON.stringify(colors)};
 ${kit}
-const drawn = (function () {
+const result = (function () {
 ${code}
 })();
+const drawn = Array.isArray(result) ? poster(result) : result;
 if (typeof drawn !== "string") throw new Error("The program has to return the SVG as a string.");
 return JSON.stringify({
   svg: drawn.trim().replace(/^<svg\\b[^>]*>/, (root) => root + "<defs>" + defs.join("") + "</defs>"),
@@ -63,7 +67,7 @@ return JSON.stringify({
       svg: string;
       texts: PlacedText[];
     };
-    return { svg: checkSvg(svg, photoCount), texts };
+    return { svg: checkSvg(tidySvg(svg), photoCount), texts };
   } finally {
     try {
       context.dispose();
@@ -72,6 +76,14 @@ return JSON.stringify({
       // Out of memory breaks the cleaning up too. The sandbox is dropped anyway.
     }
   }
+}
+
+/** Repairs what would make the whole SVG unreadable. */
+function tidySvg(svg: string) {
+  return svg
+    .replace(/\bxlink:href\b/g, "href")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/gi, "&amp;");
 }
 
 /** The renderer can open files on the server, so only our own links may stay. */

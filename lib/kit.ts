@@ -3,12 +3,13 @@
  * fits, photo frames, ribbons, pine branches, lights and so on. They run in the
  * sandbox of lib/draw.ts before Claude's program, so this is JavaScript as
  * text. lib/prompt.ts explains them to Claude: change both together.
+ * Small mistakes are solved here, because an error costs another request.
  */
 export const kit = String.raw`
 let seed = 12, ids = 0;
 const defs = [], written = [], made = {};
 const rnd = (a, b) => a + ((seed = (seed * 16807) % 2147483647) / 2147483647) * (b - a);
-const pick = (list) => list[Math.floor(rnd(0, list.length))];
+const pick = (from) => { const all = Array.isArray(from) ? from : [from]; return all[Math.floor(rnd(0, all.length))]; };
 const n1 = (v) => Math.round(v * 10) / 10;
 const rad = (deg) => (deg * Math.PI) / 180;
 const at = (x, y, deg, d) => [x + Math.cos(rad(deg)) * d, y + Math.sin(rad(deg)) * d];
@@ -20,10 +21,18 @@ function def(key, build) {
 }
 
 // Colors
+const names = { white: "ffffff", black: "000000", gold: "c0923e", silver: "c0c0c0", cream: "fff6e0", ivory: "fffff0", beige: "f5f5dc", red: "d32f2f", maroon: "800000", orange: "f28c28", yellow: "f6c945", green: "2e7d32", blue: "1f5fbf", navy: "1b2a4a", teal: "0f7f80", purple: "6a3d9a", pink: "f08fb0", brown: "6b4a2c", gray: "808080", grey: "808080" };
+const tones = {};
+const list = (colors) => (Array.isArray(colors) ? colors : [colors]);
 function rgb(color) {
-  let h = String(color).replace("#", "");
+  // A gradient counts as its first color.
+  const plain = String(tones[color] ?? color).trim().toLowerCase(), parts = plain.match(/^rgba?\(([^)]*)\)$/);
+  if (parts) return parts[1].split(/[\s,\/]+/).filter(Boolean).slice(0, 3).map((v) => Math.min(255, Math.max(0, Math.round(parseFloat(v)) || 0)));
+  let h = names[plain] ?? plain.replace("#", "");
+  if (h.length === 4) h = h.slice(0, 3);
+  if (h.length === 8) h = h.slice(0, 6);
   if (h.length === 3) h = h.replace(/./g, "$&$&");
-  if (!/^[0-9a-f]{6}$/i.test(h)) throw new Error("Use a color like #8b1e2b instead of " + color);
+  if (!/^[0-9a-f]{6}$/.test(h)) h = names.gold;
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
 }
 function mix(a, b, part) {
@@ -32,12 +41,13 @@ function mix(a, b, part) {
 }
 const shade = (color, by) => mix(color, by < 0 ? "#000000" : "#ffffff", Math.abs(by));
 const stops = (list) => list.map((s) => '<stop offset="' + s[0] + '" stop-color="' + s[1] + '"/>').join("");
-const linear = (from, to, deg = 90) => def("l" + from + to + deg, (id) => {
+const toned = (fill, color) => { tones[fill] = tones[color] ?? color; return fill; };
+const linear = (from, to, deg = 90) => toned(def("l" + from + to + deg, (id) => {
   const a = at(0.5, 0.5, deg + 180, 0.5), b = at(0.5, 0.5, deg, 0.5);
   return '<linearGradient id="' + id + '" x1="' + n1(a[0]) + '" y1="' + n1(a[1]) + '" x2="' + n1(b[0]) + '" y2="' + n1(b[1]) + '">' + stops([[0, from], [1, to]]) + "</linearGradient>";
-});
-const metal = (color = "#c0923e") => def("m" + color, (id) => '<linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2="1">' + stops([[0, shade(color, -0.3)], [0.35, shade(color, 0.6)], [0.6, color], [1, shade(color, -0.4)]]) + "</linearGradient>");
-const round = (color) => def("r" + color, (id) => '<radialGradient id="' + id + '" cx=".35" cy=".3" r=".8">' + stops([[0, shade(color, 0.4)], [0.45, color], [1, shade(color, -0.55)]]) + "</radialGradient>");
+}), from);
+const metal = (color = "#c0923e") => toned(def("m" + color, (id) => '<linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2="1">' + stops([[0, shade(color, -0.3)], [0.35, shade(color, 0.6)], [0.6, color], [1, shade(color, -0.4)]]) + "</linearGradient>"), color);
+const round = (color) => toned(def("r" + color, (id) => '<radialGradient id="' + id + '" cx=".35" cy=".3" r=".8">' + stops([[0, shade(color, 0.4)], [0.45, shade(color, 0)], [1, shade(color, -0.55)]]) + "</radialGradient>"), color);
 const paint = (color) => (color === "gold" ? metal() : color);
 const shadow = (size = 8) => def("s" + size, (id) => '<filter id="' + id + '" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="' + size * 0.4 + '" dy="' + size + '" stdDeviation="' + size * 0.9 + '" flood-color="#1a0c06" flood-opacity=".42"/></filter>');
 const lifted = (svg, size) => '<g filter="' + shadow(size) + '">' + svg + "</g>";
@@ -53,15 +63,20 @@ const faces = {
   "R900": "25 28 32 58 58 74 67 15 35 35 47 53 27 45 30 35 58 58 58 58 58 58 58 58 58 58 30 29 51 59 51 51 90 69 65 66 65 56 55 68 70 30 56 64 54 88 70 69 65 69 65 63 62 66 66 87 65 61 61 28 43 28 45 44 34 53 56 52 56 54 36 58 56 27 27 55 27 86 56 56 56 56 38 51 34 56 52 73 52 52 52 33 26 33 63"
 };
 for (const f in faces) faces[f] = faces[f].split(" ").map(Number);
+// The closest weight that the font has.
+function heavy(font, weight) {
+  const number = weight === "bold" ? 700 : Number(weight) || 400;
+  return (String(font)[0] === "P" ? [400, 700, 900] : [400, 500, 700, 900]).reduce((a, b) => (Math.abs(b - number) < Math.abs(a - number) ? b : a));
+}
 function measure(value, size, font = "Roboto", weight = 700, spacing = 0) {
-  const face = faces[font[0] + weight];
-  if (!face) throw new Error("There is no " + font + " " + weight);
+  const face = faces[(String(font)[0] === "P" ? "P" : "R") + heavy(font, weight)];
   let sum = 0;
   for (const c of String(value)) sum += face[c.charCodeAt(0) - 32] ?? 62;
   return (sum * size) / 100 + String(value).length * spacing;
 }
 function text(value, o) {
-  const { x, y, w, h, font = "Roboto", weight = 700, fill = "#000000", align = "center", caps = false, italic = false, spacing = 0, size = 400, leading = 1.12, lines = 9, outline, outlineWidth = 10, lift = 0, rotate = 0 } = o;
+  const { x = 80, y, w = 1000 - x, h = 160, font = "Roboto", fill = "#000000", align = "center", caps = false, italic = false, spacing = 0, size = 400, leading = 1.12, lines = 9, outline, outlineWidth = 10, lift = 0, rotate = 0 } = o ?? {};
+  const weight = heavy(font, o?.weight ?? 700);
   const color = (!rotate && colors[written.length]) || fill;
   const words = (caps ? String(value).toUpperCase() : String(value)).trim().split(/\s+/);
   if (![x, y, w, h].every(Number.isFinite)) throw new Error("text() needs x, y, w and h: " + value);
@@ -73,11 +88,12 @@ function text(value, o) {
     return rows;
   }, []);
   const down = caps || !/[gjpqy,;Q]/.test(value) ? 0.74 : 0.95;
-  let s = Math.floor(size), rows;
+  let s = Math.floor(size) || 400, most = lines, rows;
   for (; ; s -= s > 80 ? 2 : 1) {
-    if (s < 30) throw new Error('This text is too long for its box at a readable size, make the box bigger: "' + value + '"');
+    // Too long for its box: use more lines first, then smaller letters.
+    if (s < 30 && most < 9) { most = 9; s = Math.floor(size) || 400; }
     rows = wrap(s, w);
-    if (rows.length <= lines && rows.every((r) => wide(r, s) <= w) && ((rows.length - 1) * leading + down) * s <= h) break;
+    if (s <= 20 || (rows.length <= most && rows.every((r) => wide(r, s) <= w) && ((rows.length - 1) * leading + down) * s <= h)) break;
   }
   for (let width = w - 10; width > w * 0.4; width -= 10) {
     const even = wrap(s, width);
@@ -88,9 +104,9 @@ function text(value, o) {
   const top = y + (h - high) / 2;
   const longest = Math.max(...rows.map((r) => wide(r, s)));
   const left = align === "left" ? x : align === "right" ? x + w - longest : x + (w - longest) / 2;
-  if (!rotate) written.push({ value: words.join(" "), x: left, y: top, w: longest, h: high, fill, size: s });
+  if (!rotate) written.push({ value: words.join(" "), x: left, y: top, w: longest, h: high, fill: fill !== "gold" && names[fill] ? "#" + names[fill] : fill, size: s });
   const tx = (align === "left" ? x : align === "right" ? x + w : x + w / 2) + (align === "left" ? 0 : (spacing * s) / (align === "right" ? 1 : 2));
-  const svg = '<g font-family="' + (font[0] === "P" ? "Playfair Display" : "Roboto") + '" font-weight="' + weight + '" font-size="' + s + '" text-anchor="' + { left: "start", center: "middle", right: "end" }[align] + '"' + (italic ? ' font-style="italic"' : "") + (spacing ? ' letter-spacing="' + n1(spacing * s) + '"' : "") + (rotate ? ' transform="rotate(' + rotate + " " + (x + w / 2) + " " + (y + h / 2) + ')"' : "") + ">" +
+  const svg = '<g font-family="' + (String(font)[0] === "P" ? "Playfair Display" : "Roboto") + '" font-weight="' + weight + '" font-size="' + s + '" text-anchor="' + { left: "start", center: "middle", right: "end" }[align] + '"' + (italic ? ' font-style="italic"' : "") + (spacing ? ' letter-spacing="' + n1(spacing * s) + '"' : "") + (rotate ? ' transform="rotate(' + rotate + " " + (x + w / 2) + " " + (y + h / 2) + ')"' : "") + ">" +
     rows.map((r, i) => {
       const row = 'x="' + n1(tx) + '" y="' + n1(top + (i * leading + 0.72) * s) + '"', t = r.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</text>";
       return (outline ? "<text " + row + ' fill="none" stroke="' + outline + '" stroke-width="' + outlineWidth * 2 + '" stroke-linejoin="round">' + t : "") + "<text " + row + ' fill="' + paint(color) + '">' + t;
@@ -127,7 +143,7 @@ const confetti = (colors, { count = 90, x = 0, y = 0, w = 1080, h = 1920 } = {})
   return '<g transform="translate(' + a + " " + b + ") rotate(" + Math.floor(rnd(0, 360)) + ')" fill="' + pick(colors) + '">' + pick(['<rect width="' + n1(s) + '" height="' + n1(s * 0.5) + '" rx="2"/>', '<circle r="' + n1(s * 0.4) + '"/>', '<path d="M0 0q' + n1(s * 0.5) + " " + n1(-s) + " " + n1(s) + " 0t" + n1(s) + ' 0v5q' + n1(-s * 0.5) + " " + n1(s) + " " + n1(-s) + " 0t" + n1(-s) + ' 0z"/>']) + "</g>";
 });
 function waves(y, colors, { step = 80, height = 50, up = false } = {}) {
-  return colors.map((color, i) => {
+  return list(colors).map((color, i) => {
     const base = y + i * step * (up ? -1 : 1), end = up ? -80 : 2000, p = rnd(0, 6);
     const points = Array.from({ length: 41 }, (_, j) => [j * 28 - 20, base + Math.sin(j / 6 + p) * height + Math.sin(j / 2.7 + p) * height * 0.25]);
     return lifted('<path d="' + line([[-20, end], ...points, [1100, end]]) + 'Z" fill="' + color + '"/>', 10);
@@ -146,8 +162,10 @@ function outline(shape, x, y, w, h, radius = 28) {
   const r = Math.max(0, Math.min(radius, w / 2, h / 2));
   return "M" + (x + r) + " " + y + "h" + (w - 2 * r) + "a" + r + " " + r + " 0 0 1 " + r + " " + r + "v" + (h - 2 * r) + "a" + r + " " + r + " 0 0 1 " + -r + " " + r + "h" + -(w - 2 * r) + "a" + r + " " + r + " 0 0 1 " + -r + " " + -r + "v" + -(h - 2 * r) + "a" + r + " " + r + " 0 0 1 " + r + " " + -r + "Z";
 }
-function photo(number, { x, y, w, h, shape = "rect", radius = 28, frame = [["#ffffff", 14]], dots, focus = "xMidYMid", rotate = 0 }) {
+function photo(number, { x, y, w, h = w, shape = "rect", radius = 28, frame: rim = [["#ffffff", 14]], dots, focus = "xMidYMid", rotate = 0 }) {
   if (![x, y, w, h].every(Number.isFinite)) throw new Error("photo() needs x, y, w and h");
+  // One ring may come as [color, width] or as only a color.
+  const frame = (Array.isArray(rim) ? (Array.isArray(rim[0]) || !rim.length ? rim : [rim]) : rim ? [[rim, 14]] : []).map(([color, width]) => [color, Number(width) || 14]);
   let out = frame.reduce((sum, f) => sum + f[1], 0), svg = "";
   const rings = frame.map(([color, width], i) => {
     const d = outline(shape, x - out, y - out, w + out * 2, h + out * 2, radius + out);
@@ -209,6 +227,7 @@ function pine(x, y, deg, length = 260, { bend = 20, needles = 48, color = "#2c5a
 function pineBorder(side = "top", { color, balls = ["#8b1e2b", "#c99b45", "#23492f"], lamps = true } = {}) {
   const top = side === "top", k = top ? 1 : -1, y = (v) => (top ? v : 1920 - v);
   let svg = [[-20, 18, 330], [1100, 162, 330], [180, 30, 240], [900, 150, 240], [390, 18, 230], [690, 162, 230]].map(([x, deg, l], i) => pine(x, y(35), deg * k, l, { bend: (i % 2 ? 24 : -24) * k, needles: 50, color })).join("");
+  balls = list(balls || []);
   if (balls.length) svg += [[130, 178, 48], [252, 214, 31], [420, 142, 30], [660, 142, 30], [828, 214, 31], [950, 178, 48]].map(([x, v, r], i) => bauble(x, top ? v : y(v - 70), r, balls[(i < 3 ? i : 5 - i) % balls.length], { string: top ? 50 : undefined })).join("");
   if (lamps) svg += [70, 200, 330, 480, 600, 750, 880, 1010].map((x, i) => lamp(x, y(i % 2 ? 90 : 118))).join("");
   return svg;
@@ -216,7 +235,7 @@ function pineBorder(side = "top", { color, balls = ["#8b1e2b", "#c99b45", "#2349
 const lamp = (x, y, color = "#ffcf6b", r = 7) => glow(x, y, r * 6, color, 0.95) + '<circle cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + r + '" fill="#fffbe6"/>';
 function lights(x1, y1, x2, y2, { sag = 90, count = 11, colors = ["#ffcf6b"], r = 9 } = {}) {
   const spot = (t) => [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t + sag * 4 * t * (1 - t)];
-  return '<path d="' + line(Array.from({ length: 31 }, (_, i) => spot(i / 30))) + '" fill="none" stroke="#3a2a1c" stroke-width="4"/>' + times(count, (i) => { const p = spot((i + 0.5) / count); return '<rect x="' + n1(p[0] - 5) + '" y="' + n1(p[1] - 2) + '" width="10" height="12" rx="2" fill="#3a2a1c"/>' + lamp(p[0], p[1] + 18, colors[i % colors.length], r); });
+  return '<path d="' + line(Array.from({ length: 31 }, (_, i) => spot(i / 30))) + '" fill="none" stroke="#3a2a1c" stroke-width="4"/>' + times(count, (i) => { const p = spot((i + 0.5) / count); return '<rect x="' + n1(p[0] - 5) + '" y="' + n1(p[1] - 2) + '" width="10" height="12" rx="2" fill="#3a2a1c"/>' + lamp(p[0], p[1] + 18, list(colors)[i % list(colors).length], r); });
 }
 function bauble(x, y, r, color, { string, band = r > 40, trim = "#e9cc85" } = {}) {
   let svg = string === undefined ? "" : '<path d="M' + x + " " + string + "V" + (y - r) + '" stroke="#b08a3e" stroke-width="3"/>';
@@ -248,7 +267,7 @@ function branch(x, y, deg, length = 260, { bend = 30, leaves = 11, size = 70, co
   let svg = '<path d="' + line(points) + '" fill="none" stroke="' + wood + '" stroke-width="5" stroke-linecap="round"/>';
   svg += times(leaves, (i) => { const p = points[Math.floor(n * (0.12 + (0.86 * i) / leaves))]; return leaf(p[0], p[1], p[2] + (i % 2 ? 1 : -1) * rnd(35, 60), size * (1 - (i / leaves) * 0.45) * rnd(0.85, 1.1), shade(color, rnd(-0.15, 0.15)), { width }); });
   if (leaves) svg += leaf(points[n][0], points[n][1], points[n][2], size * 0.6, color, { width });
-  if (flowers.length) svg += times(blooms, (i) => { const p = points[Math.floor(n * (0.15 + (0.8 * i) / blooms))]; return flower(p[0] + rnd(-14, 14), p[1] + rnd(-14, 14), size * rnd(0.34, 0.5), pick(flowers)); });
+  if (list(flowers).length) svg += times(blooms, (i) => { const p = points[Math.floor(n * (0.15 + (0.8 * i) / blooms))]; return flower(p[0] + rnd(-14, 14), p[1] + rnd(-14, 14), size * rnd(0.34, 0.5), pick(flowers)); });
   return svg;
 }
 function flower(x, y, r, color, { petals = 5, center = "#e8b83c", kind = "simple" } = {}) {
@@ -275,10 +294,10 @@ function lantern(x, y, s, color, { style = "round", string } = {}) {
 const ketupat = (x, y, s, color = "#5f8f3a", rotate = 0) => lifted('<g transform="translate(' + x + " " + y + ") rotate(" + rotate + ") scale(" + s / 100 + ')"><path d="M0-100V-150M-8 98q-30 40-22 80M8 98q30 40 22 80" fill="none" stroke="' + shade(color, 0.25) + '" stroke-width="9" stroke-linecap="round"/><g transform="rotate(45)">' + times(25, (i) => { const c = i % 5, r = Math.floor(i / 5); return '<rect x="' + (c * 28 - 70) + '" y="' + (r * 28 - 70) + '" width="27" height="27" rx="3" fill="' + shade(color, (c + r) % 2 ? 0.32 : -0.08) + '"/>'; }) + "</g></g>", 7);
 function bunting(x1, y1, x2, y2, colors, { sag = 80, count = 12, size = 74 } = {}) {
   const spot = (t) => [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t + sag * 4 * t * (1 - t)];
-  return lifted(times(count, (i) => { const a = spot((i + 0.08) / count), b = spot((i + 0.92) / count); return '<path d="' + line([a, b, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + size]]) + 'Z" fill="' + colors[i % colors.length] + '"/>'; }) + '<path d="' + line(Array.from({ length: 31 }, (_, i) => spot(i / 30))) + '" fill="none" stroke="#fff8ea" stroke-width="5"/>', 6);
+  return lifted(times(count, (i) => { const a = spot((i + 0.08) / count), b = spot((i + 0.92) / count); return '<path d="' + line([a, b, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + size]]) + 'Z" fill="' + list(colors)[i % list(colors).length] + '"/>'; }) + '<path d="' + line(Array.from({ length: 31 }, (_, i) => spot(i / 30))) + '" fill="none" stroke="#fff8ea" stroke-width="5"/>', 6);
 }
 function firework(x, y, r, colors) {
-  return glow(x, y, r, colors[0], 0.35) + times(22, (i) => { const deg = i * (360 / 22), l = r * rnd(0.75, 1), a = at(x, y, deg, r * 0.22), b = at(x, y, deg, l); return '<path d="' + line([a, b]) + '" stroke="' + pick(colors) + '" stroke-width="4" stroke-linecap="round"/><circle cx="' + n1(b[0]) + '" cy="' + n1(b[1]) + '" r="6" fill="#fff"/>'; });
+  return glow(x, y, r, list(colors)[0], 0.35) + times(22, (i) => { const deg = i * (360 / 22), l = r * rnd(0.75, 1), a = at(x, y, deg, r * 0.22), b = at(x, y, deg, l); return '<path d="' + line([a, b]) + '" stroke="' + pick(colors) + '" stroke-width="4" stroke-linecap="round"/><circle cx="' + n1(b[0]) + '" cy="' + n1(b[1]) + '" r="6" fill="#fff"/>'; });
 }
 function splash(x, y, r, color) {
   const points = Array.from({ length: 28 }, (_, i) => at(x, y, (i * 360) / 28, r * (i % 2 ? rnd(0.62, 0.8) : rnd(0.8, 1.15))));
