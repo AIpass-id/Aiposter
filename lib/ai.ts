@@ -13,11 +13,11 @@ import { findEmpty, findOverlaps } from "@/lib/overlap";
 import type { Edit } from "@/lib/edit";
 import {
   buildEditPrompt,
+  buildPolishPrompt,
   buildPrompt,
   logoSize,
   logoSpot,
   photoMark,
-  stageRules,
   systemPrompt,
 } from "@/lib/prompt";
 import type { Progress } from "@/lib/progress";
@@ -26,14 +26,19 @@ import type { SavedChoices } from "@/types";
 const model = "claude-opus-5-6";
 /** After its first drawing, Claude sees the poster and can fix it this often. */
 const maxFixes = 5;
+/** Then come these, only for the lettering and the space. */
+const polishFixes = 2;
 /** Claude stops here, so there is time left to finish (see maxDuration). */
-const maxTime = 230_000;
-/** Claude has to start its first program before this. Thinking longer fills its whole answer. */
-const maxThinking = 80_000;
+const maxTime = 245_000;
+/** No new fix after this, and none that takes longer than that: the last two need time too. */
+const lastFix = 125_000;
+const maxFixing = 175_000;
+/** Later than this, there is no time for the last two. */
+const lastPolish = 195_000;
 /** Without a first drawing by then, it gets one shorter try. */
-const maxFirst = 140_000;
+const maxFirst = 150_000;
 /** That try only starts before this, or it can't finish either. */
-const maxWait = 160_000;
+const maxWait = 170_000;
 /** Vercel limits an answer to 4.5 MB: this leaves room for four posters. */
 const maxPosterSize = 750_000;
 
@@ -197,7 +202,8 @@ export async function makePosters(input: Pictures, report: Report) {
           })),
           variation,
         );
-        const drawing = await askClaude({
+        const startedAt = Date.now();
+        const first = await askClaude({
           content: [
             ...small.flatMap((photo, i) => [
               { type: "text" as const, text: `${photoMark(i)}:` },
@@ -209,6 +215,10 @@ export async function makePosters(input: Pictures, report: Report) {
           signal,
           tell,
         });
+        const drawing =
+          Date.now() - startedAt < lastPolish
+            ? await polish(first, brief, { art, signal, tell })
+            : first;
         const made = await finish(drawing, art);
         tell({ step: "ready" });
         return made;
@@ -245,6 +255,32 @@ async function readArt(input: Pictures): Promise<Art> {
     size: findSize(input.choices),
     isNew: false,
   };
+}
+
+/** The last two checks. When they fail or make it worse, the poster stays as it was. */
+async function polish(
+  drawing: Drawing,
+  brief: string,
+  rest: { art: Art; signal: AbortSignal; tell: (step: Step) => void },
+) {
+  try {
+    const better = await askClaude({
+      ...rest,
+      content: [
+        pictureBlock(await smallCopy(drawing.poster)),
+        { type: "text", text: buildPolishPrompt(brief, drawing.code, drawing.problems) },
+      ],
+      code: drawing.code,
+      polish: true,
+    });
+    return better.problems.length <= drawing.problems.length ? better : drawing;
+  } catch (error) {
+    console.warn(
+      "The last checks were skipped:",
+      error instanceof Error ? error.message.slice(0, 300) : error,
+    );
+    return drawing;
+  }
 }
 
 /** Changes one poster: Claude sees it and repairs parts of its program. */
@@ -307,12 +343,17 @@ async function askClaude(input: {
   art: Art;
   /** The program to change, for an edit. */
   code?: string;
+  /** Only the last two checks. */
+  polish?: boolean;
   signal: AbortSignal;
   tell: (step: Step) => void;
 }): Promise<Drawing> {
   const startedAt = Date.now();
   let code = input.code ?? "";
-  let fixesLeft = maxFixes + 1;
+  const rounds = input.polish ? polishFixes : maxFixes + 1;
+  let fixesLeft = rounds;
+  /** A new poster keeps time for the last two checks. */
+  const saveTime = input.art.isNew && !input.polish;
   /** Why Claude stopped, or what was wrong with its last program. */
   let stopped = "";
   let mistake = "";
@@ -345,7 +386,7 @@ async function askClaude(input: {
       pictureBlock(await smallCopy(poster)),
       {
         type: "text",
-        text: `This is the poster now. Look at it closely. Fixes left: ${fixesLeft}.${measured}${input.art.isNew && fixesLeft > 0 ? `\n\n${stageRules(done.length)}` : ""}`,
+        text: `This is the poster now. Look at it closely. Fixes left: ${fixesLeft}.${measured}`,
       },
     ];
   }
@@ -411,23 +452,14 @@ async function askClaude(input: {
   ];
 
   async function chat(note?: string) {
-    // Only for the time until the first drawing is there.
     const tooSlow = new AbortController();
-    const stop = () => tooSlow.abort();
-    let heard = false;
-    let writing = false;
-    const timers = [
-      // When nothing arrived at all, the answer may come in one piece: then wait.
-      setTimeout(() => heard && !writing && stop(), maxThinking),
-      setTimeout(stop, maxFirst),
-    ];
-    const clear = () => timers.forEach(clearTimeout);
+    let timer = setTimeout(() => tooSlow.abort(), maxFirst);
     const runner = new Anthropic().beta.messages.toolRunner(
       {
         model,
         max_tokens: 32000,
-        // The second try has less time, so it thinks less.
-        output_config: { effort: note ? "low" : "medium" },
+        // Less time, so it thinks less.
+        output_config: { effort: note || input.polish ? "low" : "medium" },
         // When Claude's safety check declines by mistake, another model tries.
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
@@ -448,7 +480,7 @@ async function askClaude(input: {
             ] as BetaContentBlockParam[],
           },
         ],
-        max_iterations: maxFixes + 1,
+        max_iterations: rounds,
         stream: true,
       },
       { signal: AbortSignal.any([input.signal, tooSlow.signal]) },
@@ -457,12 +489,6 @@ async function askClaude(input: {
     let told = 0;
     try {
       for await (const turn of runner) {
-        turn.on("streamEvent", (event) => {
-          heard = true;
-          if (event.type === "content_block_start" && event.content_block.type === "tool_use") {
-            writing = true;
-          }
-        });
         turn.on("inputJson", (_, args) => {
           // Not every letter: twice a second is enough to see it move.
           if (Date.now() - told < 500) return;
@@ -476,22 +502,28 @@ async function askClaude(input: {
         stopped = stop_reason ?? "no reason";
         // A program that was cut off can't run. The chat ends here.
         if (stop_reason !== "tool_use") break;
-        clear();
+        clearTimeout(timer);
+        if (saveTime) {
+          const left = maxFixing - (Date.now() - startedAt);
+          timer = setTimeout(() => done.length > 0 && tooSlow.abort(), left);
+        }
         fixesLeft--;
         // Draws now, also after the last fix.
         await runner.generateToolResponse();
+        if (saveTime && done.length > 0 && Date.now() - startedAt > lastFix) break;
       }
     } catch (error) {
       if (!tooSlow.signal.aborted || input.signal.aborted) throw error;
       stopped = "too slow";
     } finally {
-      clear();
+      clearTimeout(timer);
     }
   }
 
   try {
     await chat();
-    const nothing = done.length === 0 && stopped !== "tool_use" && stopped !== "refusal";
+    const nothing =
+      !input.polish && done.length === 0 && stopped !== "tool_use" && stopped !== "refusal";
     if (nothing && Date.now() - startedAt < maxWait) {
       console.warn(`Claude drew nothing (${stopped}). It gets one more chance.`);
       await chat(
