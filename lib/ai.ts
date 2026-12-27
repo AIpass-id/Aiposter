@@ -17,6 +17,7 @@ import {
   logoSize,
   logoSpot,
   photoMark,
+  stageRules,
   systemPrompt,
 } from "@/lib/prompt";
 import type { Progress } from "@/lib/progress";
@@ -27,8 +28,12 @@ const model = "claude-opus-5-6";
 const maxFixes = 5;
 /** Claude stops here, so there is time left to finish (see maxDuration). */
 const maxTime = 230_000;
-/** A second try only starts before this, or it can't finish either. */
-const maxWait = 140_000;
+/** Claude has to start its first program before this. Thinking longer fills its whole answer. */
+const maxThinking = 80_000;
+/** Without a first drawing by then, it gets one shorter try. */
+const maxFirst = 140_000;
+/** That try only starts before this, or it can't finish either. */
+const maxWait = 160_000;
 /** Vercel limits an answer to 4.5 MB: this leaves room for four posters. */
 const maxPosterSize = 750_000;
 
@@ -340,7 +345,7 @@ async function askClaude(input: {
       pictureBlock(await smallCopy(poster)),
       {
         type: "text",
-        text: `This is the poster now. Look at it closely. Fixes left: ${fixesLeft}.${measured}`,
+        text: `This is the poster now. Look at it closely. Fixes left: ${fixesLeft}.${measured}${input.art.isNew && fixesLeft > 0 ? `\n\n${stageRules(done.length)}` : ""}`,
       },
     ];
   }
@@ -406,11 +411,23 @@ async function askClaude(input: {
   ];
 
   async function chat(note?: string) {
+    // Only for the time until the first drawing is there.
+    const tooSlow = new AbortController();
+    const stop = () => tooSlow.abort();
+    let heard = false;
+    let writing = false;
+    const timers = [
+      // When nothing arrived at all, the answer may come in one piece: then wait.
+      setTimeout(() => heard && !writing && stop(), maxThinking),
+      setTimeout(stop, maxFirst),
+    ];
+    const clear = () => timers.forEach(clearTimeout);
     const runner = new Anthropic().beta.messages.toolRunner(
       {
         model,
         max_tokens: 32000,
-        output_config: { effort: "medium" },
+        // The second try has less time, so it thinks less.
+        output_config: { effort: note ? "low" : "medium" },
         // When Claude's safety check declines by mistake, another model tries.
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
@@ -434,27 +451,41 @@ async function askClaude(input: {
         max_iterations: maxFixes + 1,
         stream: true,
       },
-      { signal: input.signal },
+      { signal: AbortSignal.any([input.signal, tooSlow.signal]) },
     );
     input.tell({ step: "thinking" });
     let told = 0;
-    for await (const turn of runner) {
-      turn.on("inputJson", (_, args) => {
-        // Not every letter: twice a second is enough to see it move.
-        if (Date.now() - told < 500) return;
-        told = Date.now();
-        input.tell({ step: "writing", code: endOf(args) });
-      });
-      const { model: used, stop_reason, usage } = await turn.finalMessage();
-      console.info(
-        `Claude (${used}): ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
-      );
-      stopped = stop_reason ?? "no reason";
-      // A program that was cut off can't run. The chat ends here.
-      if (stop_reason !== "tool_use") break;
-      fixesLeft--;
-      // Draws now, also after the last fix.
-      await runner.generateToolResponse();
+    try {
+      for await (const turn of runner) {
+        turn.on("streamEvent", (event) => {
+          heard = true;
+          if (event.type === "content_block_start" && event.content_block.type === "tool_use") {
+            writing = true;
+          }
+        });
+        turn.on("inputJson", (_, args) => {
+          // Not every letter: twice a second is enough to see it move.
+          if (Date.now() - told < 500) return;
+          told = Date.now();
+          input.tell({ step: "writing", code: endOf(args) });
+        });
+        const { model: used, stop_reason, usage } = await turn.finalMessage();
+        console.info(
+          `Claude (${used}): ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
+        );
+        stopped = stop_reason ?? "no reason";
+        // A program that was cut off can't run. The chat ends here.
+        if (stop_reason !== "tool_use") break;
+        clear();
+        fixesLeft--;
+        // Draws now, also after the last fix.
+        await runner.generateToolResponse();
+      }
+    } catch (error) {
+      if (!tooSlow.signal.aborted || input.signal.aborted) throw error;
+      stopped = "too slow";
+    } finally {
+      clear();
     }
   }
 
@@ -464,8 +495,8 @@ async function askClaude(input: {
     if (nothing && Date.now() - startedAt < maxWait) {
       console.warn(`Claude drew nothing (${stopped}). It gets one more chance.`);
       await chat(
-        stopped === "max_tokens"
-          ? "Your last answer was too long and was cut off, so there is no poster yet. Decide quickly, and call the tool with a simpler program of at most 8,000 characters."
+        stopped === "max_tokens" || stopped === "too slow"
+          ? "Your last answer was too long and was cut off, so there is no poster yet. Take the first good idea and call the tool now, with a program of at most 8,000 characters."
           : "Your last answer had no program, so there is no poster yet. Call the tool now.",
       );
     }
