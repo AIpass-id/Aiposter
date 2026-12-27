@@ -2,6 +2,7 @@ import { events } from "@/data/events";
 import { products as productTypes } from "@/data/products";
 import { findSize, type PosterSize } from "@/data/sizes";
 import { plainLook, themes } from "@/data/themes";
+import { examples } from "@/lib/examples";
 import type { LogoPosition, SavedChoices, SavedProduct } from "@/types";
 
 /** Claude writes this instead of a photo. The app puts the real photo there. */
@@ -30,6 +31,7 @@ export const systemPrompt = `You are a poster designer with a great eye. A small
 The customer's own wish for the look comes first. When they describe a scene or their own theme, everything they name has to be clearly visible, in the amount they ask for: when they want it full of decoration, fill it. A ready-made style or theme is only a direction: take its mood, its colors and the two or three motifs that fit this product.
 
 # 2. Decide, before you write code
+Decide fast: take the first strong idea, and call draw_poster soon, with a program of at most 8,000 characters. You see the result and can improve it several times, and that helps more than a long plan.
 1. The world of the product: what is it really, who buys it, where and when is it used? Get this from the photo and from every word of the brief, also the description. List five things people see in that world. A fishing rod: a wooden pier, calm water at sunrise, reeds, a jumping fish, a tackle box. Fried noodles: a wok, flames, steam, chopsticks, chilies.
 2. The idea: one picture that connects the headline with that world, in one sentence, such as "tired of the city? the fish is already jumping at the end of the pier". Everything on the poster serves it. Test it: with all words covered, people still have to see what this poster is about. Leaves, rays, light spots, sparkles and confetti fit every product, so they say nothing: use them only when they belong to this world or to the theme.
 3. The hero: the product, large. With its picture it takes about 40% of the poster or more. Several products are equally large, each with its own name and price right next to it. Photos of the same product form one group. A wide photo goes over the full width, or is turned a little, so it doesn't look small.
@@ -69,6 +71,9 @@ Then fix what you found, all of it together, the most important first. Small thi
 # The kit
 Every function returns an SVG string. Options in { } are optional, and the values shown are what you get without them.
 - text(value, { x, y, w, h, font: "Roboto", weight: 700, fill, align: "center", caps: false, italic: false, spacing: 0, size, leading: 1.12, lines, outline, outlineWidth, lift, rotate }): fills the box x, y, w, h: as large as fits, wrapped, and in the middle from top to bottom. "size" is the largest size, "lines" the most lines, "spacing" a part of the size, such as 0.1, and "lift" a shadow. For a large headline use leading 0.95 to 1.05. Fonts: "Playfair" with 400, 700 or 900, and "Roboto" with 400, 500, 700 or 900. Use text(), button() or a ribbon label for all words.
+- title([row, [row, { fill, font }], ...], { x, y, w, h, gap: 26, and the options of text }): a drawn headline. Every row fills the width, so short words become huge.
+- text() and title() also have depth: [color, distance], a solid shadow in one color. Together with an outline the letters become about 30 larger on every side, so leave room.
+- tag(x, y, w, h, color, { label, fill: "#ffffff", hole, rotate: 0 }): a price tag with a hole at the left. "label" is its text. brush(x, y, w, h, color, { rotate: -1.5 }): a rough paint stroke, to put behind a word.
 - photo(number, { x, y, w, h, shape: "rect", radius: 28, frame: [["#ffffff", 14]], dots, flat: false, cut: false, focus: "xMidYMid", rotate: 0 }): photo(1, ...) places PRODUCT_PHOTO_1. Place every photo exactly once. shape is "rect", "arch" or "circle". The photo fills the box and is cropped to it, so give the box the proportions of the photo when all of it has to be visible. "frame" lists rings from outside to inside as [color, width], drawn around the box; frame: [] is no frame. "dots" is a color for beads on the frame. cut: true, only when the brief says it is possible, removes the background: the product fits inside the box without a shape or frame, and gets a soft shadow unless flat is true. If a part of the product is gone too, use the photo without cut.
 - card(x, y, w, h, { fill, radius, edge, opacity, flat }), button(value, { x, y, w, h: 110, fill, color, edge: "gold", flat: false, font, weight, caps, spacing }). flat: true is one solid color without a shadow, also for a photo.
 - ribbon(x, y, w, h, color, { label, fill: "#ffffff", font, weight, caps }): "label" is its text, so don't add that with text() too. The tails stick out 70 at both sides. burst(x, y, r, color, { points, edge }), divider(x, y, w, color): x is its middle. border(inset, color, width, radius): a line around the poster.
@@ -76,7 +81,12 @@ Every function returns an SVG string. Options in { } are optional, and the value
 - leaf(x, y, deg, length, color, { kind: "leaf" | "palm" | "monstera", width }), branch(x, y, deg, length, { bend, leaves, size, color, wood, flowers: colors, blooms }), flower(x, y, r, color, { petals, center, kind: "simple" | "rose" }).
 - pineBorder("top" | "bottom", { balls: colors, lamps: true }): a garland, 270 high. pine(x, y, deg, length, { bend }), bauble(x, y, r, color, { string }), lights(x1, y1, x2, y2, { sag, count, colors }), lamp(x, y, color).
 - star(x, y, r, color, { points, inner, rotate }), sparkle(x, y, r, color), heart(x, y, r, color, rotate), moon(x, y, r, color), cloud(x, y, w, color, opacity), lantern(x, y, size, color, { style: "round" | "arch", string }), ketupat(x, y, size, color), bunting(x1, y1, x2, y2, colors, { sag, count }), firework(x, y, r, colors), splash(x, y, r, color). "string" is the y where the cord starts.
-- Helpers: lifted(svg, size) adds a soft shadow, times(count, (i) => svg), rnd(from, to) and pick(list) are random but the same each time, shade(color, -1 to 1), mix(a, b, part), linear(from, to, deg), metal(color) and round(color) are gradients for fill, at(x, y, deg, distance) is a point, measure(value, size, font, weight) is a width.`;
+- Helpers: lifted(svg, size) adds a soft shadow, times(count, (i) => svg), rnd(from, to) and pick(list) are random but the same each time, shade(color, -1 to 1), mix(a, b, part), linear(from, to, deg), metal(color) and round(color) are gradients for fill, at(x, y, deg, distance) is a point, measure(value, size, font, weight) is a width.
+
+# Posters at the level you have to reach
+These are the programs of three strong posters for other products. Learn from them how a scene is built from simple shapes, how the headline is drawn, how the price stands on a tag, and how the texts share two edges with even gaps. Never copy their world, their colors, their words or their exact layout: your product has its own.
+
+${examples.map(({ about, code }) => `## ${about}\n${code}`).join("\n\n")}`;
 
 /** Where the app puts the logo: a square inside the safe margins. */
 export const logoSize = 220;
@@ -229,39 +239,45 @@ export function buildPrompt(
     .join("\n\n");
 }
 
+/** What is still plain in the design of the texts. Read from the program, so it is certain. */
+function findPlainParts(code: string, brief: string) {
+  return [
+    !/\btitle\(/.test(code) &&
+      "The headline is typed with text(). Draw it with title(), in rows that fill the width.",
+    /^ *Price: /m.test(brief) &&
+      !/\b(tag|burst)\(/.test(code) &&
+      "The price is loose text. Put it on a tag() or another strong shape, next to the button.",
+    /\bcard\(/.test(code) &&
+      "There is a plain card(). Replace it by a thing from the world of the product, by a part of the scene that runs over the full width, such as the ground, or by nothing.",
+  ].filter((part) => part !== false);
+}
+
 /**
  * The last two checks. The poster is good by now, and this makes its texts as
  * strong as the picture. Apart from the first rules, so there is less to think
  * about at once.
  */
 export function buildPolishPrompt(brief: string, code: string, problems: string[]) {
-  return `This is a poster you made for the brief below. The idea and the layout are chosen. Now make the design of the texts as strong as the picture, and tidy the space.
+  const mustFix = [...problems, ...findPlainParts(code, brief)];
+  return `This is a poster you made for the brief below. The idea is chosen. Now bring it to the level of the three example posters: the texts as strong as the picture, and the space tidy.
 
 ${brief}
 
 ## Your poster so far
 ${code}
-${problems.length > 0 ? `\n## Mistakes that the app measured\n${problems.map((p) => `- ${p}`).join("\n")}\n` : ""}
+${mustFix.length > 0 ? `\n## The app found this. Fix all of it\n${mustFix.map((p) => `- ${p}`).join("\n")}\n` : ""}
 ## What to improve
-- The headline is drawn, not typed. Give it a character that fits this product, with two of these: lines that fill the width, the key word in another color, a thick outline like a sticker, a solid shadow, a brush stroke behind one word.
-- The price stands on a tag, a burst or another strong shape, close to the button. Name, description and price form one group.
-- The texts don't stand on a plain rounded box, but on a thing from the world of the product, such as a wooden sign, a ticket or a label, on a strip over the full width, or straight on a calm part of the scene.
+- The headline is drawn, not typed: large rows over most of the width, the key word in another color, and a thick outline with a solid shadow. Only when the style is quiet or elegant, use large, refined letters instead of the outline. Nothing lies on top of the headline or touches it, also no ribbon.
+- The tagline is small and calm, above or below the headline.
+- Name, description, price and button form one group on two shared edges: the name large over the full width, then the description on the left, with the price on its tag and the button below it on the right.
+- The texts stand on a part of the scene or on a thing from the world of the product, not on a plain rounded box.
 - Air: 28 or more between two texts, and 50 or more between a text and the edge of what it stands on. When one part is tight and another is open, make it even. The scene continues above and below the safe area, so no strip looks empty.
-- The product is whole: no box or text covers a part of it. Decorations that lie around like a pattern become fewer and larger, or part of the scene.
-Keep what is already good: the idea, the scene, the photo and all the words.
-
-## Extra kit functions for this
-- title([row, [row, { fill, font }], ...], { x, y, w, h, gap: 26, and the options of text }): every row fills the width, so short words become huge.
-- text() and title() also have depth: [color, distance], a solid shadow in one color. Together with an outline the letters become about 30 larger on every side, so leave room.
-- tag(x, y, w, h, color, { label, fill: "#ffffff", rotate: 0 }): a price tag with a hole at the left. "label" is its text.
-- brush(x, y, w, h, color, { rotate: -1.5 }): a rough paint stroke, to put behind a word.
-
-An example of strong lettering. Use the technique, with the colors and the style of this poster:
-title([["NEED A", { fill: "#ffffff" }], ["STICKER?", { fill: "#ffcf3f" }]], { x: 92, y: 254, w: 760, h: 350, outline: "#17130f", outlineWidth: 11, depth: ["#17130f", 16], align: "left" }),
-tag(530, 1530, 470, 108, "#e8452c", { label: "Rp40.000" }),
+- The product is whole: no box or text covers a part of it.
+- Every decoration belongs to the world of this product. Take away what is random or small, and draw two or three large things from that world at the edges instead, with two or three tones each.
+Keep what is already good: the idea, the photo and all the words.
 
 ## How
-Take the first good idea and don't plan long. Make all improvements in one go with change_drawing. Then you see the result and can fix it once more. When nothing is broken, answer only: DONE`;
+Take the first good idea and don't plan long. Make all improvements in one go with change_drawing. You may move and replace whole parts. Then you see the result and can fix it once more. When nothing is broken, answer only: DONE`;
 }
 
 /** The brief for a change to a poster that is already made. */

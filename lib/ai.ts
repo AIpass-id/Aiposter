@@ -31,12 +31,12 @@ const polishFixes = 2;
 /** Claude stops here, so there is time left to finish (see maxDuration). */
 const maxTime = 245_000;
 /** No new fix after this, and none that takes longer than that: the last two need time too. */
-const lastFix = 125_000;
-const maxFixing = 175_000;
+const lastFix = 110_000;
+const maxFixing = 140_000;
 /** Later than this, there is no time for the last two. */
 const lastPolish = 195_000;
-/** Without a first drawing by then, it gets one shorter try. */
-const maxFirst = 150_000;
+/** Still thinking by then, without a line of a drawing? Then it gets one shorter try. */
+const maxFirst = 60_000;
 /** That try only starts before this, or it can't finish either. */
 const maxWait = 170_000;
 /** Vercel limits an answer to 4.5 MB: this leaves room for four posters. */
@@ -453,13 +453,15 @@ async function askClaude(input: {
 
   async function chat(note?: string) {
     const tooSlow = new AbortController();
-    let timer = setTimeout(() => tooSlow.abort(), maxFirst);
+    let told = 0;
+    // The second try has no limit: there is no third one.
+    let timer = setTimeout(() => !note && told === 0 && tooSlow.abort(), maxFirst);
     const runner = new Anthropic().beta.messages.toolRunner(
       {
         model,
         max_tokens: 32000,
-        // Less time, so it thinks less.
-        output_config: { effort: note || input.polish ? "low" : "medium" },
+        // With more, it thinks until its answer is full. Looking and fixing helps more.
+        output_config: { effort: "low" },
         // When Claude's safety check declines by mistake, another model tries.
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
@@ -486,7 +488,6 @@ async function askClaude(input: {
       { signal: AbortSignal.any([input.signal, tooSlow.signal]) },
     );
     input.tell({ step: "thinking" });
-    let told = 0;
     try {
       for await (const turn of runner) {
         turn.on("inputJson", (_, args) => {
@@ -522,13 +523,16 @@ async function askClaude(input: {
 
   try {
     await chat();
+    const cutOff = stopped === "max_tokens" || stopped === "too slow";
     const nothing =
-      !input.polish && done.length === 0 && stopped !== "tool_use" && stopped !== "refusal";
+      done.length === 0 &&
+      // In the last checks, no drawing can also mean that it is good already.
+      (cutOff || (!input.polish && stopped !== "tool_use" && stopped !== "refusal"));
     if (nothing && Date.now() - startedAt < maxWait) {
       console.warn(`Claude drew nothing (${stopped}). It gets one more chance.`);
       await chat(
-        stopped === "max_tokens" || stopped === "too slow"
-          ? "Your last answer was too long and was cut off, so there is no poster yet. Take the first good idea and call the tool now, with a program of at most 8,000 characters."
+        cutOff
+          ? `Your last answer was too long and was cut off, so nothing was drawn. Take the first good idea and call the tool now, with ${input.polish ? "only the most important changes" : "a program of at most 8,000 characters"}.`
           : "Your last answer had no program, so there is no poster yet. Call the tool now.",
       );
     }
