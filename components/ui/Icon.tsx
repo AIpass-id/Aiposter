@@ -36,6 +36,7 @@ const paths = {
   menu: "M4 6h16M4 12h16M4 18h16",
   close: "M5 5l14 14M19 5L5 19",
   back: "M15 5l-7 7 7 7",
+  refresh: "M20 11a8 8 0 1 0-2.3 6.6M20 4v7h-7",
   down: "M6 9l6 6 6-6",
   right: "M9 6l6 6-6 6",
   check: "M6 12.5l4 4 8-9",

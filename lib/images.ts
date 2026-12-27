@@ -6,6 +6,17 @@ const STORE = "images";
 let database: Promise<IDBDatabase> | null = null;
 /** Links that are already made, so each picture is read once. */
 const links = new Map<string, Promise<string | null>>();
+const listeners = new Set<() => void>();
+
+/** Hears it when a picture was added. Returns how to stop. */
+export function watchImages(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export const readBlob = async (link: string) => (await fetch(link)).blob();
 
 function open() {
   database ??= new Promise<IDBDatabase>((resolve, reject) => {
@@ -33,6 +44,7 @@ export const sourceKey = (versionId: string, index: number) =>
 export async function saveImage(key: string, blob: Blob) {
   // Show it now, also when the browser can't store it.
   links.set(key, Promise.resolve(URL.createObjectURL(blob)));
+  listeners.forEach((listener) => listener());
   const db = await open();
   await new Promise<void>((resolve, reject) => {
     const change = db.transaction(STORE, "readwrite");
@@ -50,6 +62,56 @@ export function loadImage(key: string) {
     links.set(key, link);
   }
   return link;
+}
+
+/** Looks again, when it wasn't there before. */
+export async function reloadImage(key: string) {
+  if (!(await loadImage(key))) links.delete(key);
+  const link = await loadImage(key);
+  if (link) listeners.forEach((listener) => listener());
+  return link;
+}
+
+/** The photos of the newest try are kept here, until its answer is there. */
+const last = "last";
+const lastSet = "last/set";
+
+/** Keeps what is sent, so Refresh works when the answer never arrives. */
+export async function keepPhotos(body: FormData) {
+  const set = crypto.randomUUID();
+  body.set("photoSet", set);
+  try {
+    for (const [i, photo] of body.getAll("photo").entries()) {
+      await saveImage(photoKey(last, i), photo as File);
+    }
+    // An empty one, so an older logo isn't used.
+    await saveImage(logoKey(last), (body.get("logo") as File | null) ?? new Blob());
+    await saveImage(lastSet, new Blob([set]));
+  } catch {
+    // Only an extra: the poster can be made without it.
+  }
+}
+
+/** The photos of a version, or else those of the newest try, ready to send. */
+export async function findPhotos(versionId: string) {
+  const body = new FormData();
+  const own = await reloadImage(photoKey(versionId, 0));
+  const from = own ? versionId : last;
+  if (!own) {
+    const set = await loadImage(lastSet);
+    if (set) body.set("photoSet", await (await readBlob(set)).text());
+  }
+  const photos: Blob[] = [];
+  for (;;) {
+    const link = await loadImage(photoKey(from, photos.length));
+    if (!link) break;
+    photos.push(await readBlob(link));
+  }
+  const logoLink = await loadImage(logoKey(from));
+  const logo = logoLink ? await readBlob(logoLink) : null;
+  for (const photo of photos) body.append("photo", photo, "photo.jpg");
+  if (logo?.size) body.set("logo", logo, "logo.png");
+  return { body, photos, logo: logo?.size ? logo : null };
 }
 
 async function read(key: string) {

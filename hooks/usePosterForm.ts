@@ -9,10 +9,12 @@ import { steps } from "@/data/steps";
 import { api, apiLive, messageOf } from "@/lib/api";
 import {
   downloadImage,
+  keepPhotos,
   loadImage,
   logoKey,
   photoKey,
   posterKey,
+  readBlob,
   saveImage,
   shrinkLogo,
   shrinkPhoto,
@@ -55,8 +57,6 @@ type Generated = {
 
 /** What an edit needs from the poster it changes. */
 type Source = { code: string; choices: SavedChoices };
-
-const readBlob = async (link: string) => (await fetch(link)).blob();
 
 /** Keeps the choices while moving between steps, and the posters made. */
 export function usePosterForm() {
@@ -180,6 +180,7 @@ export function usePosterForm() {
         body.set("logo", await shrinkLogo(choices.logo), "logo.png");
       }
       if (posterId) body.set("posterId", posterId);
+      await keepPhotos(body);
       const made = await apiLive<Generated>(
         "generate",
         { method: "POST", body },
@@ -218,6 +219,7 @@ export function usePosterForm() {
       body.set("code", source.code);
       body.set("edit", wish);
       if (posterId) body.set("posterId", posterId);
+      await keepPhotos(body);
       let draft = newDraft;
       const made = await apiLive<Generated>(
         "generate",

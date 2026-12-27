@@ -41,6 +41,8 @@ export default function Posters({ id }: { id?: string }) {
   }>();
   const { busy, finished, problem } = useMaking();
   const [error, setError] = useState("");
+  /** Goes up when someone wants to see if a poster is there now. */
+  const [again, setAgain] = useState(0);
 
   useEffect(() => {
     if (!email) return;
@@ -57,7 +59,7 @@ export default function Posters({ id }: { id?: string }) {
     return () => {
       current = false;
     };
-  }, [email, finished]);
+  }, [email, finished, again]);
 
   const posters = loaded?.email === email ? loaded?.posters : undefined;
 
@@ -84,8 +86,16 @@ export default function Posters({ id }: { id?: string }) {
         {problem && !making && (
           <p role="alert" className="mb-4 rounded-xl bg-tint px-4 py-3 text-sm text-accent-dark">
             {problem}{" "}
+            <button
+              type="button"
+              onClick={() => setAgain(again + 1)}
+              className="font-semibold underline"
+            >
+              Refresh the list
+            </button>{" "}
+            or{" "}
             <Link href="/" className="font-semibold underline">
-              Back to Generate
+              go back to Generate
             </Link>
           </p>
         )}

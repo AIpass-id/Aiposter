@@ -27,6 +27,8 @@ const model = "claude-opus-5-6";
 const maxFixes = 5;
 /** Claude stops here, so there is time left to finish (see maxDuration). */
 const maxTime = 230_000;
+/** A second try only starts before this, or it can't finish either. */
+const maxWait = 140_000;
 /** Vercel limits an answer to 4.5 MB: this leaves room for four posters. */
 const maxPosterSize = 750_000;
 
@@ -202,7 +204,6 @@ export async function makePosters(input: Pictures, report: Report) {
           signal,
           tell,
         });
-        if (!drawing) throw new Error("Claude didn't finish a drawing.");
         const made = await finish(drawing, art);
         tell({ step: "ready" });
         return made;
@@ -222,22 +223,33 @@ export async function makePosters(input: Pictures, report: Report) {
   return posters;
 }
 
+/** Draws a finished poster again from its program. Claude isn't asked. */
+export async function redrawPoster(input: Pictures, code: string) {
+  const art = await readArt(input);
+  return (await finish({ ...(await drawPoster(code, art)), code }, art)).image;
+}
+
+/** The pictures and size of a poster that already has a layout. */
+async function readArt(input: Pictures): Promise<Art> {
+  const { photos, logo } = await readPictures(input);
+  return {
+    photos: photos.map((photo) => toDataUrl(photo.data, "jpeg")),
+    cuts: photos.map(({ cut }) => (cut ? toDataUrl(cut.data, "png") : "")),
+    logo,
+    logoPosition: input.choices.logoPosition,
+    size: findSize(input.choices),
+    isNew: false,
+  };
+}
+
 /** Changes one poster: Claude sees it and repairs parts of its program. */
 export async function editPoster(
   input: Pictures & { edit: Edit },
   report: Report,
 ) {
   const { code, wish } = input.edit;
-  const { photos, logo } = await readPictures(input);
-  const art: Art = {
-    photos: photos.map((photo) => toDataUrl(photo.data, "jpeg")),
-    cuts: photos.map(({ cut }) => (cut ? toDataUrl(cut.data, "png") : "")),
-    logo,
-    logoPosition: input.choices.logoPosition,
-    size: findSize(input.choices),
-    // Someone who wants one change doesn't want another layout.
-    isNew: false,
-  };
+  // Not new: someone who wants one change doesn't want another layout.
+  const art = await readArt(input);
   // The program comes from the browser, so it runs in the sandbox like any other.
   const now = await drawPoster(code, art);
   const edited = await askClaude({
@@ -250,7 +262,6 @@ export async function editPoster(
     signal: AbortSignal.timeout(maxTime),
     tell: (step) => report({ poster: 0, ...step } as Progress),
   });
-  if (!edited) throw new Error("Claude didn't make the change.");
   return finish(edited, art);
 }
 
@@ -282,8 +293,9 @@ async function logoCode(file: File, choices: SavedChoices) {
 }
 
 /**
- * One chat with Claude: it draws, sees the poster, and fixes it until it is
- * happy or has no fixes left. null when it drew nothing.
+ * A chat with Claude: it draws, sees the poster, and fixes it until it is happy
+ * or has no fixes left. When it stops before it drew anything, it gets one more
+ * chance. The error says why there is no drawing.
  */
 async function askClaude(input: {
   content: BetaContentBlockParam[];
@@ -292,9 +304,13 @@ async function askClaude(input: {
   code?: string;
   signal: AbortSignal;
   tell: (step: Step) => void;
-}): Promise<Drawing | null> {
+}): Promise<Drawing> {
+  const startedAt = Date.now();
   let code = input.code ?? "";
   let fixesLeft = maxFixes + 1;
+  /** Why Claude stopped, or what was wrong with its last program. */
+  let stopped = "";
+  let mistake = "";
   const done: Drawing[] = [];
 
   async function draw(next: string): Promise<BetaToolResultContentBlockParam[]> {
@@ -306,10 +322,8 @@ async function askClaude(input: {
     } catch (error) {
       input.tell({ step: "repairing" });
       // Claude gets this too, and repairs it: that costs another request.
-      console.warn(
-        "A drawing failed:",
-        error instanceof Error ? error.message.slice(0, 300) : error,
-      );
+      mistake = error instanceof Error ? error.message.slice(0, 300) : String(error);
+      console.warn("A drawing failed:", mistake);
       throw error;
     }
     const { poster, problems } = done[done.length - 1];
@@ -391,36 +405,39 @@ async function askClaude(input: {
     }),
   ];
 
-  const runner = new Anthropic().beta.messages.toolRunner(
-    {
-      model,
-      max_tokens: 32000,
-      output_config: { effort: "medium" },
-      // When Claude's safety check declines by mistake, another model tries.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      thread: false,
-      system: systemPrompt,
-      tools,
-      messages: [
-        {
-          role: "user",
-          // Every fix sends all of this again: from the cache it is much cheaper.
-          content: input.content.map((block, i) =>
-            i === input.content.length - 1
-              ? { ...block, cache_control: { type: "ephemeral" } }
-              : block,
-          ) as BetaContentBlockParam[],
-        },
-      ],
-      max_iterations: maxFixes + 1,
-      stream: true,
-    },
-    { signal: input.signal },
-  );
-  input.tell({ step: "thinking" });
-  let told = 0;
-  try {
+  async function chat(note?: string) {
+    const runner = new Anthropic().beta.messages.toolRunner(
+      {
+        model,
+        max_tokens: 32000,
+        output_config: { effort: "medium" },
+        // When Claude's safety check declines by mistake, another model tries.
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        thread: false,
+        system: systemPrompt,
+        tools,
+        messages: [
+          {
+            role: "user",
+            // Every fix sends all of this again: from the cache it is much cheaper.
+            content: [
+              ...input.content.map((block, i) =>
+                i === input.content.length - 1
+                  ? { ...block, cache_control: { type: "ephemeral" } }
+                  : block,
+              ),
+              ...(note ? [{ type: "text", text: note }] : []),
+            ] as BetaContentBlockParam[],
+          },
+        ],
+        max_iterations: maxFixes + 1,
+        stream: true,
+      },
+      { signal: input.signal },
+    );
+    input.tell({ step: "thinking" });
+    let told = 0;
     for await (const turn of runner) {
       turn.on("inputJson", (_, args) => {
         // Not every letter: twice a second is enough to see it move.
@@ -432,9 +449,25 @@ async function askClaude(input: {
       console.info(
         `Claude (${used}): ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
       );
+      stopped = stop_reason ?? "no reason";
+      // A program that was cut off can't run. The chat ends here.
+      if (stop_reason !== "tool_use") break;
       fixesLeft--;
       // Draws now, also after the last fix.
       await runner.generateToolResponse();
+    }
+  }
+
+  try {
+    await chat();
+    const nothing = done.length === 0 && stopped !== "tool_use" && stopped !== "refusal";
+    if (nothing && Date.now() - startedAt < maxWait) {
+      console.warn(`Claude drew nothing (${stopped}). It gets one more chance.`);
+      await chat(
+        stopped === "max_tokens"
+          ? "Your last answer was too long and was cut off, so there is no poster yet. Decide quickly, and call the tool with a simpler program of at most 8,000 characters."
+          : "Your last answer had no program, so there is no poster yet. Call the tool now.",
+      );
     }
   } catch (error) {
     if (done.length === 0) throw error;
@@ -444,11 +477,12 @@ async function askClaude(input: {
       error instanceof Error ? error.message.slice(0, 300) : error,
     );
   }
+  if (done.length === 0) {
+    throw new Error(`Claude didn't finish a drawing: ${stopped}. ${mistake}`.trim());
+  }
   // The one with the fewest mistakes, and the newest of those.
-  return done.reduce<Drawing | null>(
-    (best, next) =>
-      best && best.problems.length < next.problems.length ? best : next,
-    null,
+  return done.reduce((best, next) =>
+    best.problems.length < next.problems.length ? best : next,
   );
 }
 

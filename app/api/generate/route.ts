@@ -34,6 +34,7 @@ export async function POST(request: Request) {
   const photos = form?.getAll("photo") ?? [];
   const logo = form?.get("logo");
   const posterId = form?.get("posterId");
+  const photoSet = form?.get("photoSet");
   let input: unknown = null;
   try {
     input = JSON.parse(String(form?.get("choices")));
@@ -122,8 +123,15 @@ export async function POST(request: Request) {
 
     // Another account may own this id by now. Then it becomes a new poster.
     const saved = await supabase.rpc("save_poster", {
-      // The history shows what was changed.
-      choices: edit ? { ...choices, edit: edit.wish } : choices,
+      choices: {
+        ...choices,
+        // The programs are text. With them, Refresh can draw the posters again.
+        codes,
+        // Which photos in the browser belong to it, when it never got the answer.
+        photoSet: typeof photoSet === "string" ? photoSet.slice(0, 40) : "",
+        // The history shows what was changed.
+        ...(edit && { edit: edit.wish }),
+      },
       image_count: images.length,
       old_poster: typeof posterId === "string" && posterId ? posterId : null,
     });

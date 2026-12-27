@@ -64,6 +64,7 @@ Then fix what you found, all of it together, the most important first. Small thi
 
 # How the program works
 - draw_poster gets the body of a JavaScript function, without a browser, imports or network. Don't name a variable like a kit function, such as text or photo. It ends with: return poster(part, part, ...); The parts are SVG strings, from back to front.
+- Keep the program compact: 4,000 to 10,000 characters are enough for a rich poster. Use times() and your own small functions for things that repeat. A longer answer is cut off, and then there is no poster. So don't write long plans either.
 - Text and photos stay inside the safe area of the brief. Backgrounds and decorations run to the edges of the poster.
 - Use the kit, and your own SVG paths for everything else. Colors are written like #8b1e2b, or "gold" for shapes and large text. No other images or links, style sheets, scripts, animation, foreignObject or emoji.
 - Angles are in degrees: 0 points right, 90 points down.

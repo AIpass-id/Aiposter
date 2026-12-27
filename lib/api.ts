@@ -36,7 +36,7 @@ export async function apiLive<T>(
   let rest = "";
   for (;;) {
     const { done, value } = await reader.read().catch(() => ({ done: true, value: "" }));
-    if (done) throw new Error("The connection was lost. Please try again.");
+    if (done) throw new Error("The connection was lost, but your poster may still be finished. Refresh the list in a few minutes.");
     const lines = (rest + value).split("\n");
     rest = lines.pop() ?? "";
     for (const text of lines) {
