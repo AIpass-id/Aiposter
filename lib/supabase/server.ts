@@ -30,6 +30,16 @@ export async function getSupabase() {
   });
 }
 
+/**
+ * Renews a login that ends within minutes. While an answer is being sent, the
+ * new login can't be put in a cookie anymore.
+ */
+export async function stayLoggedIn(supabase: Supabase) {
+  const { data } = await supabase.auth.getSession();
+  const endsAt = (data.session?.expires_at ?? 0) * 1000;
+  if (endsAt < Date.now() + 10 * 60_000) await supabase.auth.refreshSession();
+}
+
 type Supabase = NonNullable<Awaited<ReturnType<typeof getSupabase>>>;
 
 /** The logged-in user, or null. */

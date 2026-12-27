@@ -22,7 +22,7 @@ export type SizeChoice = {
  * The poster sizes. The short side is always 1080, so the drawing kit fits all.
  * "safe" is where text and photos stay: apps cover the rest with their buttons.
  */
-const story = { left: 80, top: 250, right: 1000, bottom: 1670 };
+const story = { left: 80, top: 180, right: 1000, bottom: 1740 };
 const wide = "Use the width: for example the product on one side and the text on the other. It is shown small on a phone, so no text is smaller than 48.";
 
 export const sizes: PosterSize[] = [

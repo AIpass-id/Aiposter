@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import Board from "@/components/layout/Board";
 import { buttonClass } from "@/components/ui/Button";
-import Spinner from "@/components/ui/Spinner";
 import Title from "@/components/ui/Title";
 import { useAccount } from "@/hooks/useAccount";
 import { useMaking } from "@/hooks/useMaking";
 import { api, messageOf } from "@/lib/api";
 import type { Poster } from "@/types";
+import Making from "./Making";
 import PosterDetail from "./PosterDetail";
 import PosterGrid from "./PosterGrid";
 
@@ -23,23 +23,6 @@ function Empty({ text, href, link }: { text: string; href?: string; link?: strin
         </Link>
       )}
     </Board>
-  );
-}
-
-function Making() {
-  return (
-    <div
-      role="status"
-      className="flex flex-1 flex-col items-center justify-center gap-4 text-center"
-    >
-      <Spinner className="size-14 border-4" />
-      <div>
-        <p className="text-lg font-bold">Making your poster</p>
-        <p className="mt-1 text-sm text-soft">
-          This can take a few minutes. Keep this tab open.
-        </p>
-      </div>
-    </div>
   );
 }
 
@@ -105,6 +88,11 @@ export default function Posters({ id }: { id?: string }) {
               Back to Generate
             </Link>
           </p>
+        )}
+        {making && !id && (
+          <div className="mb-6 lg:hidden">
+            <Making />
+          </div>
         )}
         <PosterGrid
           posters={posters}

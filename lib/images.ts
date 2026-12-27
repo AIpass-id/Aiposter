@@ -62,6 +62,18 @@ async function read(key: string) {
   return blob ? URL.createObjectURL(blob) : null;
 }
 
+/** Puts a picture in the Downloads folder of the computer. */
+export function downloadImage(blob: Blob, name: string) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  // Signs that can't be in a file name become spaces.
+  const safe = name.replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 60);
+  link.download = `${safe || "AI Poster"}.${blob.type === "image/png" ? "png" : "jpg"}`;
+  link.click();
+  // The browser needs the link until the file is written.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
 /** Makes a photo small enough to send. "size" is the longest side. */
 export async function shrinkPhoto(link: string, size: number) {
   const blob = await (await fetch(link)).blob();

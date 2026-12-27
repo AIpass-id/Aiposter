@@ -19,6 +19,7 @@ import {
   photoMark,
   systemPrompt,
 } from "@/lib/prompt";
+import type { Progress } from "@/lib/progress";
 import type { SavedChoices } from "@/types";
 
 const model = "claude-opus-5-6";
@@ -115,6 +116,20 @@ const pictureBlock = (picture: Buffer) => ({
   },
 });
 
+/** For the waiting page. Small, because there are many of them. */
+const previewOf = async (poster: Buffer) =>
+  toDataUrl(
+    await sharp(poster)
+      .resize(640, 640, { fit: "inside" })
+      .jpeg({ quality: 72 })
+      .toBuffer(),
+    "jpeg",
+  );
+
+type Report = (progress: Progress) => void;
+/** A step without the number of the poster. */
+type Step = Progress extends infer P ? (P extends Progress ? Omit<P, "poster"> : never) : never;
+
 async function readPictures({ choices, photos, logo }: Pictures) {
   const size = photos.length > 1 ? 1200 : 1600;
   return {
@@ -140,7 +155,7 @@ async function readPictures({ choices, photos, logo }: Pictures) {
  * that draws it, looks at the result and fixes it. When some posters fail, the
  * others are still returned.
  */
-export async function makePosters(input: Pictures) {
+export async function makePosters(input: Pictures, report: Report) {
   const { choices } = input;
   const { photos, logo } = await readPictures(input);
   // Claude looks at small copies: they cost fewer tokens. The poster gets the real ones.
@@ -164,28 +179,37 @@ export async function makePosters(input: Pictures) {
   };
   const results = await Promise.allSettled(
     Array.from({ length: choices.count }, async (_, variation) => {
-      const brief = buildPrompt(
-        { ...choices, showLogo: logo !== "" },
-        photos.map(({ info, cut }) => ({
-          width: info.width,
-          height: info.height,
-          cut: cut?.info,
-        })),
-        variation,
-      );
-      const drawing = await askClaude({
-        content: [
-          ...small.flatMap((photo, i) => [
-            { type: "text" as const, text: `${photoMark(i)}:` },
-            pictureBlock(photo),
-          ]),
-          { type: "text", text: brief },
-        ],
-        art,
-        signal,
-      });
-      if (!drawing) throw new Error("Claude didn't finish a drawing.");
-      return finish(drawing, art);
+      const tell = (step: Step) => report({ poster: variation, ...step } as Progress);
+      try {
+        const brief = buildPrompt(
+          { ...choices, showLogo: logo !== "" },
+          photos.map(({ info, cut }) => ({
+            width: info.width,
+            height: info.height,
+            cut: cut?.info,
+          })),
+          variation,
+        );
+        const drawing = await askClaude({
+          content: [
+            ...small.flatMap((photo, i) => [
+              { type: "text" as const, text: `${photoMark(i)}:` },
+              pictureBlock(photo),
+            ]),
+            { type: "text", text: brief },
+          ],
+          art,
+          signal,
+          tell,
+        });
+        if (!drawing) throw new Error("Claude didn't finish a drawing.");
+        const made = await finish(drawing, art);
+        tell({ step: "ready" });
+        return made;
+      } catch (error) {
+        tell({ step: "failed" });
+        throw error;
+      }
     }),
   );
 
@@ -199,7 +223,10 @@ export async function makePosters(input: Pictures) {
 }
 
 /** Changes one poster: Claude sees it and repairs parts of its program. */
-export async function editPoster(input: Pictures & { edit: Edit }) {
+export async function editPoster(
+  input: Pictures & { edit: Edit },
+  report: Report,
+) {
   const { code, wish } = input.edit;
   const { photos, logo } = await readPictures(input);
   const art: Art = {
@@ -221,6 +248,7 @@ export async function editPoster(input: Pictures & { edit: Edit }) {
     art,
     code,
     signal: AbortSignal.timeout(maxTime),
+    tell: (step) => report({ poster: 0, ...step } as Progress),
   });
   if (!edited) throw new Error("Claude didn't make the change.");
   return finish(edited, art);
@@ -263,6 +291,7 @@ async function askClaude(input: {
   /** The program to change, for an edit. */
   code?: string;
   signal: AbortSignal;
+  tell: (step: Step) => void;
 }): Promise<Drawing | null> {
   let code = input.code ?? "";
   let fixesLeft = maxFixes + 1;
@@ -275,6 +304,7 @@ async function askClaude(input: {
     try {
       done.push({ ...(await drawPoster(next, input.art)), code: next });
     } catch (error) {
+      input.tell({ step: "repairing" });
       // Claude gets this too, and repairs it: that costs another request.
       console.warn(
         "A drawing failed:",
@@ -283,6 +313,11 @@ async function askClaude(input: {
       throw error;
     }
     const { poster, problems } = done[done.length - 1];
+    input.tell({
+      step: "looking",
+      image: await previewOf(poster),
+      mistakes: problems.length,
+    });
     const measured =
       problems.length > 0
         ? `\nThe app measured these mistakes:\n${problems.map((p) => `- ${p}`).join("\n")}`
@@ -383,8 +418,16 @@ async function askClaude(input: {
     },
     { signal: input.signal },
   );
+  input.tell({ step: "thinking" });
+  let told = 0;
   try {
     for await (const turn of runner) {
+      turn.on("inputJson", (_, args) => {
+        // Not every letter: twice a second is enough to see it move.
+        if (Date.now() - told < 500) return;
+        told = Date.now();
+        input.tell({ step: "writing", code: endOf(args) });
+      });
       const { model: used, stop_reason, usage } = await turn.finalMessage();
       console.info(
         `Claude (${used}): ${stop_reason}, ${usage.input_tokens} in, ${usage.cache_read_input_tokens ?? 0} from cache, ${usage.cache_creation_input_tokens ?? 0} to cache, ${usage.output_tokens} out`,
@@ -407,6 +450,16 @@ async function askClaude(input: {
       best && best.problems.length < next.problems.length ? best : next,
     null,
   );
+}
+
+/** The last lines of what Claude is writing for one of its tools. */
+function endOf(args: unknown) {
+  const { code, changes } = (args ?? {}) as {
+    code?: unknown;
+    changes?: { replace?: unknown }[];
+  };
+  const text = code ?? (Array.isArray(changes) ? changes.at(-1)?.replace : "");
+  return typeof text === "string" ? text.slice(-400) : "";
 }
 
 async function toJpeg(poster: Buffer) {

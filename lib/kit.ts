@@ -78,7 +78,7 @@ function measure(value, size, font = "Roboto", weight = 700, spacing = 0) {
   return (sum * size) / 100 + String(value).length * spacing;
 }
 function text(value, o) {
-  const { x = 80, y, w = W - 80 - x, h = 160, font = "Roboto", fill = "#000000", align = "center", caps = false, italic = false, spacing = 0, size = 400, leading = 1.12, lines = 9, outline, outlineWidth = 10, lift = 0, rotate = 0 } = o ?? {};
+  const { x = 80, y, w = W - 80 - x, h = 160, font = "Roboto", fill = "#000000", align = "center", caps = false, italic = false, spacing = 0, size = 400, leading = 1.12, lines = 9, outline, outlineWidth = 10, depth, lift = 0, rotate = 0 } = o ?? {};
   const weight = heavy(font, o?.weight ?? 700);
   const color = (!rotate && colors[written.length]) || fill;
   const words = (caps ? String(value).toUpperCase() : String(value)).trim().split(/\s+/);
@@ -112,13 +112,31 @@ function text(value, o) {
   const svg = '<g font-family="' + (String(font)[0] === "P" ? "Playfair Display" : "Roboto") + '" font-weight="' + weight + '" font-size="' + s + '" text-anchor="' + { left: "start", center: "middle", right: "end" }[align] + '"' + (italic ? ' font-style="italic"' : "") + (spacing ? ' letter-spacing="' + n1(spacing * s) + '"' : "") + (rotate ? ' transform="rotate(' + rotate + " " + (x + w / 2) + " " + (y + h / 2) + ')"' : "") + ">" +
     rows.map((r, i) => {
       const row = 'x="' + n1(tx) + '" y="' + n1(top + (i * leading + 0.72) * s) + '"', t = r.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</text>";
-      return (outline ? "<text " + row + ' fill="none" stroke="' + outline + '" stroke-width="' + outlineWidth * 2 + '" stroke-linejoin="round">' + t : "") + "<text " + row + ' fill="' + paint(color) + '">' + t;
+      // A solid shadow: copies in one color, down to the right.
+      const [deep, far = s * 0.06] = depth ? list(depth) : [], copies = deep ? Math.max(1, Math.min(8, Math.ceil(far / 3))) : 0;
+      const solid = times(copies, (c) => { const d = n1((far * (copies - c)) / copies); return '<text transform="translate(' + d + " " + d + ')" ' + row + ' fill="' + deep + '"' + (outline ? ' stroke="' + deep + '" stroke-width="' + outlineWidth * 2 + '" stroke-linejoin="round"' : "") + ">" + t; });
+      return solid + (outline ? "<text " + row + ' fill="none" stroke="' + outline + '" stroke-width="' + outlineWidth * 2 + '" stroke-linejoin="round">' + t : "") + "<text " + row + ' fill="' + paint(color) + '">' + t;
     }).join("") + "</g>";
   const boxes = rows.map((r, i) => {
     const long = wide(r, s);
     return { x: align === "left" ? x : align === "right" ? x + w - long : x + (w - long) / 2, y: top + i * leading * s, w: long, h: 0.74 * s, rotate, cx: x + w / 2, cy: y + h / 2 };
   });
   return mark({ kind: "text", value: words.join(" "), rows: boxes }, lift ? lifted(svg, lift) : svg);
+}
+// Large lettering: every row is as wide as the box, so the rows make one block.
+function title(rows, o) {
+  const { x = 80, y, w = W - 80 - x, h = 500, gap, size = 400, ...rest } = o ?? {};
+  if (![x, y, w, h].every(Number.isFinite)) throw new Error("title() needs x, y, w and h");
+  const all = list(rows).slice(0, 6).map((row) => { const [value, own] = Array.isArray(row) ? row : [row]; return { weight: 900, caps: true, ...rest, ...own, value: String(value) }; });
+  const natural = all.map((r) => Math.min(r.size ?? size, w / Math.max(0.01, measure(r.caps ? r.value.toUpperCase() : r.value, 1, r.font, r.weight, r.spacing ?? 0))));
+  const space = Math.max(26, gap ?? 0), high = natural.reduce((sum, s) => sum + s * 0.74, 0);
+  const fit = Math.min(1, Math.max(0.1, (h - space * (all.length - 1)) / high));
+  let top = y + (h - high * fit - space * (all.length - 1)) / 2;
+  return all.map(({ value, ...r }, i) => {
+    const s = natural[i] * fit, part = text(value, { ...r, x, y: top, w: w + 2, h: s * (r.caps ? 0.74 : 0.95) + 2, lines: 1, size: s });
+    top += s * 0.74 + space;
+    return part;
+  }).join("");
 }
 
 // Backgrounds
@@ -201,6 +219,17 @@ function ribbon(x, y, w, h, color, { edge = "gold", tail = 70, label, ...rest } 
 function button(value, { x, y, w, h = 110, fill = "#1f422b", color = "#ffffff", edge = "gold", flat = false, ...rest }) {
   return mark({ kind: "button", x, y, w, h }, flat ? '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + h / 2 + '" fill="' + paint(fill) + '"/>' : lifted('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="' + h / 2 + '" fill="' + paint(edge) + '"/><rect x="' + (x + 5) + '" y="' + (y + 5) + '" width="' + (w - 10) + '" height="' + (h - 10) + '" rx="' + (h / 2 - 5) + '" fill="' + linear(shade(fill, 0.14), shade(fill, -0.14)) + '"/>', 10)) +
     text(value, { x: x + h * 0.45, y: y + h * 0.2, w: w - h * 0.9, h: h * 0.6, fill: color, lines: 1, size: h * 0.46, ...rest });
+}
+function tag(x, y, w, h, color, { label, rotate = 0, fill = "#ffffff", hole = "#ffffff", ...rest } = {}) {
+  const c = h * 0.42, r = h * 0.1, cx = x + w / 2, cy = y + h / 2;
+  return mark({ kind: "tag", x, y, w, h, rotate }, lifted('<g transform="rotate(' + rotate + " " + cx + " " + cy + ')"><path d="M' + (x + c) + " " + y + "H" + (x + w - 18) + "q18 0 18 18V" + (y + h - 18) + "q0 18 -18 18H" + (x + c) + "L" + x + " " + (y + h * 0.7) + "V" + (y + h * 0.3) + 'Z" fill="' + paint(color) + '" stroke-linejoin="round"/><circle cx="' + (x + c * 0.62) + '" cy="' + cy + '" r="' + r + '" fill="' + hole + '"/></g>', 8)) +
+    (label ? rotated(text(label, { weight: 900, lines: 1, ...rest, fill, x: x + c + 6, y: y + h * 0.23, w: w - c - 36, h: h * 0.6 }), rotate, cx, cy) : "");
+}
+const rotated = (svg, deg, x, y) => (deg ? '<g transform="rotate(' + deg + " " + x + " " + y + ')">' + svg + "</g>" : svg);
+function brush(x, y, w, h, color, { rotate = -1.5 } = {}) {
+  const edge = (side) => Array.from({ length: 13 }, (_, i) => [x + (w * i) / 12, y + (side ? h : 0) + rnd(-0.05, 0.05) * h]);
+  const end = (k) => Array.from({ length: 5 }, (_, i) => [x + (k ? w : 0) + (k ? 1 : -1) * (i % 2 ? rnd(0.02, 0.1) : rnd(0.16, 0.34)) * h, y + h * (0.1 + i * 0.2)]);
+  return rotated('<path d="' + line([...edge(0), ...end(1), ...edge(1).reverse(), ...end(0).reverse()]) + 'Z" fill="' + paint(color) + '" stroke="' + paint(color) + '" stroke-width="8" stroke-linejoin="round"/>', rotate, x + w / 2, y + h / 2);
 }
 function burst(x, y, r, color, { points = 18, depth = 0.86, edge, rotate = 0 } = {}) {
   const shape = (q) => line(Array.from({ length: points * 2 }, (_, i) => at(x, y, rotate + (i * 180) / points, i % 2 ? q * depth : q))) + "Z";

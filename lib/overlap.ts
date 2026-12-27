@@ -89,6 +89,8 @@ const [maxRows, maxProblems] = [150, 20];
 
 /** Closer than this looks like a mistake. */
 const minGap = 14;
+/** Between two texts, and between a text and the edge of its card. */
+const [textGap, cardEdge] = [20, 30];
 /** How much of the safe height may be without content. */
 const [maxEnd, maxMiddle] = [0.12, 0.28];
 
@@ -123,7 +125,7 @@ export function findEmpty(svg: string, placed: Placed[], { safe }: PosterSize, l
   return problems;
 }
 
-/** Texts that are covered, half on something, or outside the safe area. */
+/** Texts and photos that are covered or too tight, or outside the safe area. */
 export function findOverlaps(
   svg: string,
   placed: Placed[],
@@ -139,6 +141,17 @@ export function findOverlaps(
   if (logo) parts.push({ kind: "customer's logo", ...logo });
 
   parts.forEach((part, at) => {
+    if (part.kind === "photo" && !("rows" in part)) {
+      const seen = pointsOf(part).filter((point) => share([point], part) === 1);
+      const over = parts.find(
+        (other, otherAt) =>
+          otherAt > at && other.kind === "card" && !("rows" in other) && share(seen, other) > 0.03,
+      );
+      if (over && !("rows" in over)) {
+        problems.push(`The card (${range(over)}) covers a part of the photo (${range(part)}). Move or resize them, so the whole photo is visible.`);
+      }
+      return;
+    }
     if (part.kind !== "text" || !("rows" in part)) return;
     const points = part.rows.flatMap(pointsOf);
     if (points.length === 0) return;
@@ -166,6 +179,15 @@ export function findOverlaps(
         const touches = other.rows.some((row) => share(points, row) > 0.02);
         if (otherAt > at && touches) {
           problems.push(`${name} overlaps the text "${short(other.value)}".`);
+        } else if (otherAt > at && [part, other].every((p) => p.rows.every((row) => !row.rotate))) {
+          const tight = other.rows.some((row) => {
+            const beside = Math.min(right, row.x + row.w) - Math.max(left, row.x);
+            const gap = Math.max(row.y - bottom, top - row.y - row.h);
+            return beside > 0 && gap >= 0 && gap < textGap;
+          });
+          if (tight) {
+            problems.push(`${name} is too close to the text "${short(other.value)}". Leave 28 or more between them.`);
+          }
         }
         return;
       }
@@ -187,6 +209,11 @@ export function findOverlaps(
         problems.push(`${name} is only partly on ${where}. Put it completely on it or completely beside it.`);
       } else if (otherAt > at) {
         problems.push(`${name} is hidden behind ${where}.`);
+      } else if (
+        other.kind === "card" &&
+        Math.min(left - other.x, other.x + other.w - right, top - other.y, other.y + other.h - bottom) < cardEdge
+      ) {
+        problems.push(`${name} is too close to the edge of ${where}. Leave 45 or more on every side.`);
       }
     });
   });

@@ -17,7 +17,7 @@ export default function PosterGrid({
   selected,
 }: {
   posters: Poster[];
-  /** A new poster is being made now. */
+  /** A new poster is being made now. Mobile shows it above the list. */
   making: boolean;
   /** Desktop only: the poster shown on the right. */
   selected?: string;
@@ -40,14 +40,14 @@ export default function PosterGrid({
         </div>
       )}
       {making && (
-        <div className="grid grid-cols-2 gap-x-4 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="hidden grid-cols-4 gap-x-4 lg:grid">
           <Link href="/posters" scroll={false} className="animate-rise">
-            <span className="flex h-[12.25rem] items-center justify-center rounded-xl bg-page lg:h-[7.75rem]">
+            <span className="flex h-[7.75rem] items-center justify-center rounded-xl bg-page">
               <Spinner className="size-9 border-[3px]" />
             </span>
             <span className="mt-1.5 block text-sm font-semibold">New poster</span>
             <span className="block text-xs text-soft">
-              Being made<span className="lg:hidden">. Keep this tab open.</span>
+              Being made
             </span>
           </Link>
         </div>

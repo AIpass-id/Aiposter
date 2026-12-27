@@ -1,13 +1,14 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { useAccount } from "@/hooks/useAccount";
-import { finishMaking, startMaking, useMaking } from "@/hooks/useMaking";
+import { continueMaking, finishMaking, startMaking, useMaking } from "@/hooks/useMaking";
 import { events } from "@/data/events";
 import { products } from "@/data/products";
 import { formatSize, sizes } from "@/data/sizes";
 import { steps } from "@/data/steps";
-import { api, messageOf } from "@/lib/api";
+import { api, apiLive, messageOf } from "@/lib/api";
 import {
+  downloadImage,
   loadImage,
   logoKey,
   photoKey,
@@ -18,6 +19,7 @@ import {
   sourceKey,
 } from "@/lib/images";
 import { emptyProduct, findMissing, newProduct } from "@/lib/products";
+import { addProgress, describeDraft, newDraft } from "@/lib/progress";
 import type { Poster, PosterChoices, SavedChoices, Version } from "@/types";
 
 const start: Omit<PosterChoices, "products"> = {
@@ -101,18 +103,29 @@ export function usePosterForm() {
     setEditMessage("");
   }
 
-  /** Keeps the pictures in this browser and shows them. Returns a problem or "". */
+  /**
+   * Downloads the pictures, keeps them in this browser too and shows them.
+   * Returns a problem or "".
+   */
   async function show(made: Generated, sent: FormData, note?: string) {
     let problem = "";
-    const saved = JSON.parse(String(sent.get("choices")));
+    const saved: SavedChoices = JSON.parse(String(sent.get("choices")));
+    const pictures = await Promise.all(made.images.map(readBlob));
+    const name = saved.headline || saved.products[0].name;
+    for (const [i, picture] of pictures.entries()) {
+      const number = pictures.length > 1 ? ` ${i + 1}` : "";
+      downloadImage(picture, `AI Poster ${name.slice(0, 40)}${number}`);
+      // Browsers skip downloads that start at the same moment.
+      if (number) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
     try {
       for (const [i, photo] of sent.getAll("photo").entries()) {
         await saveImage(photoKey(made.versionId, i), photo as File);
       }
       const logo = sent.get("logo");
       if (logo) await saveImage(logoKey(made.versionId), logo as File);
-      for (const [i, image] of made.images.entries()) {
-        await saveImage(posterKey(made.versionId, i), await readBlob(image));
+      for (const [i, image] of pictures.entries()) {
+        await saveImage(posterKey(made.versionId, i), image);
         const source: Source = { code: made.codes[i], choices: saved };
         await saveImage(
           sourceKey(made.versionId, i),
@@ -121,7 +134,7 @@ export function usePosterForm() {
       }
     } catch {
       problem =
-        "This browser couldn't keep the pictures. Download them before you leave.";
+        "This browser couldn't keep the pictures. You can find them in your Downloads folder.";
     }
     if (made.saved === "error") {
       problem = "Your posters are ready, but they weren't saved in My posters.";
@@ -150,7 +163,7 @@ export function usePosterForm() {
     if (missing || busy) return;
     if (account === null) return setMessage("Please log in first.");
     setMessage("");
-    startMaking();
+    startMaking(count);
     router.push("/posters");
     let problem = "";
     try {
@@ -167,7 +180,11 @@ export function usePosterForm() {
         body.set("logo", await shrinkLogo(choices.logo), "logo.png");
       }
       if (posterId) body.set("posterId", posterId);
-      const made = await api<Generated>("generate", { method: "POST", body });
+      const made = await apiLive<Generated>(
+        "generate",
+        { method: "POST", body },
+        continueMaking,
+      );
       problem = await show(made, body);
     } catch (error) {
       problem = messageOf(error);
@@ -201,7 +218,15 @@ export function usePosterForm() {
       body.set("code", source.code);
       body.set("edit", wish);
       if (posterId) body.set("posterId", posterId);
-      const made = await api<Generated>("generate", { method: "POST", body });
+      let draft = newDraft;
+      const made = await apiLive<Generated>(
+        "generate",
+        { method: "POST", body },
+        (progress) => {
+          draft = addProgress(draft, progress);
+          setEditMessage(`${describeDraft(draft)[0]}. Keep this page open.`);
+        },
+      );
       setEditMessage(await show(made, body, `Edited: ${wish.trim()}`));
       return true;
     } catch (error) {

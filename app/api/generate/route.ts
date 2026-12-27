@@ -1,9 +1,11 @@
 import { editPoster, isClaudeReady, isPicture, makePosters } from "@/lib/ai";
 import { readChoices } from "@/lib/choices";
 import { isPremium, readEdit } from "@/lib/edit";
+import { replyLive, wantsLive } from "@/lib/live";
+import type { Progress } from "@/lib/progress";
 import { findMissingType } from "@/lib/products";
 import { fail, notLoggedIn, notSetUp, reply } from "@/lib/reply";
-import { getSupabase, getUser } from "@/lib/supabase/server";
+import { getSupabase, getUser, stayLoggedIn } from "@/lib/supabase/server";
 import { getVisitor } from "@/lib/visitor";
 
 /** Why a free account can't make a poster now. See supabase/limits.sql. */
@@ -18,7 +20,8 @@ export const maxDuration = 300;
 
 /**
  * Makes the posters, or changes one, and saves them. Only for logged-in users,
- * with a limit for free accounts, because every poster costs money.
+ * with a limit for free accounts, because every poster costs money. The browser
+ * can ask to hear every step while it waits: see lib/live.ts.
  */
 export async function POST(request: Request) {
   // First, so strangers can't send big files.
@@ -88,52 +91,60 @@ export async function POST(request: Request) {
     return fail(limits[allowed.data] ?? limits.used, 429);
   }
 
-  let posters: { image: string; code: string }[];
-  try {
-    const input = {
-      choices,
-      photos: photos.filter((file) => file instanceof File),
-      logo: choices.showLogo && logo instanceof File ? logo : null,
-    };
-    posters = edit
-      ? [await editPoster({ ...input, edit })]
-      : await makePosters(input);
-  } catch (error) {
-    console.error("Making posters failed:", error);
-    return fail(
-      edit
-        ? "This change couldn't be made. Try it in other words."
-        : "The posters couldn't be made. Please try again in a few minutes.",
-      502,
-    );
-  }
+  const make = async (report: (progress: Progress) => void) => {
+    let posters: { image: string; code: string }[];
+    try {
+      const input = {
+        choices,
+        photos: photos.filter((file) => file instanceof File),
+        logo: choices.showLogo && logo instanceof File ? logo : null,
+      };
+      posters = edit
+        ? [await editPoster({ ...input, edit }, report)]
+        : await makePosters(input, report);
+    } catch (error) {
+      console.error("Making posters failed:", error);
+      return {
+        error: edit
+          ? "This change couldn't be made. Try it in other words."
+          : "The posters couldn't be made. Please try again in a few minutes.",
+      };
+    }
 
-  const images = posters.map((poster) => poster.image);
-  const codes = posters.map((poster) => poster.code);
+    const images = posters.map((poster) => poster.image);
+    const codes = posters.map((poster) => poster.code);
 
-  // Only now the free poster is used up, so a failed try doesn't cost it.
-  const finished = await supabase.rpc("finish_generation");
-  if (finished.error) {
-    console.error("Counting the poster failed:", finished.error.message);
-  }
+    // Only now the free poster is used up, so a failed try doesn't cost it.
+    const finished = await supabase.rpc("finish_generation");
+    if (finished.error) {
+      console.error("Counting the poster failed:", finished.error.message);
+    }
 
-  // Another account may own this id by now. Then it becomes a new poster.
-  const saved = await supabase.rpc("save_poster", {
-    // The history shows what was changed.
-    choices: edit ? { ...choices, edit: edit.wish } : choices,
-    image_count: images.length,
-    old_poster: typeof posterId === "string" && posterId ? posterId : null,
-  });
-  if (saved.error) {
-    // The posters cost money, so send them back anyway.
-    console.error("Saving the poster failed:", saved.error.message);
-    return reply({
-      images,
-      codes,
-      posterId: null,
-      versionId: crypto.randomUUID(),
-      saved: "error",
+    // Another account may own this id by now. Then it becomes a new poster.
+    const saved = await supabase.rpc("save_poster", {
+      // The history shows what was changed.
+      choices: edit ? { ...choices, edit: edit.wish } : choices,
+      image_count: images.length,
+      old_poster: typeof posterId === "string" && posterId ? posterId : null,
     });
+    if (saved.error) {
+      // The posters cost money, so send them back anyway.
+      console.error("Saving the poster failed:", saved.error.message);
+      return {
+        images,
+        codes,
+        posterId: null,
+        versionId: crypto.randomUUID(),
+        saved: "error",
+      };
+    }
+    return { images, codes, ...saved.data, saved: true };
+  };
+
+  if (wantsLive(request)) {
+    await stayLoggedIn(supabase);
+    return replyLive(make);
   }
-  return reply({ images, codes, ...saved.data, saved: true });
+  const made = await make(() => {});
+  return "error" in made ? fail(made.error, 502) : reply(made);
 }
